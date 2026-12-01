@@ -326,3 +326,12 @@ such scenarios, hazards, safety goals, requirements, evidence, reviews, and
 approval relationships maintained within BASIL could be represented in an
 external safety-context exchange format while preserving existing BASIL
 traceability information.
+
+
+Author
+======
+
+Devashri Datta
+
+Initial contribution developed as part of the BASIL railway safety
+workflow analysis and traceability enhancement discussions.

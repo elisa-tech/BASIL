@@ -307,6 +307,38 @@ This example highlights several potential areas for future enhancement:
 * Authority-based approval permissions
 * Approval rationale capture
 
+Expected Benefits
+=================
+
+This workflow example is intended to demonstrate how safety-related
+information can be traced across hazards, safety goals, requirements,
+verification activities, evidence, reviews, and approvals.
+
+Potential benefits include:
+
+* Reduced effort required to collect and correlate safety-related
+  information across engineering, verification, and assurance activities.
+
+* Improved visibility of relationships between hazards, requirements,
+  verification results, evidence artifacts, and approval decisions.
+
+* Support for software impact analysis and change assessment when
+  software components, vulnerabilities, requirements, evidence, or
+  safety-relevant decisions change.
+
+* Improved traceability to support regulatory and compliance activities,
+ including Cyber Resilience Act (CRA) related software assurance,
+ vulnerability impact assessment, and traceability needs.
+
+* Increased interoperability between tools by enabling exchange of
+  safety-assurance context while leveraging information that already
+  exists within the engineering lifecycle.
+
+For representative safety-impact analysis activities, the use of
+structured traceability could potentially reduce manual information
+collection and correlation efforts from multiple days to a matter of
+hours, depending on project size, available evidence, and automation.
+
 Relationship to Functional Safety Workflows
 ===========================================
 

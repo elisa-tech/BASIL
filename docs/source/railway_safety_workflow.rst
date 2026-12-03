@@ -1,5 +1,5 @@
-Railway Safety Workflow Example
-===============================
+Case Study: Railway Safety Workflow
+===================================
 
 Introduction
 ============

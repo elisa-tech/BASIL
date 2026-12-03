@@ -1,5 +1,6 @@
-Case Study: Railway Safety Workflow
-===================================
+===============
+Railway example
+===============
 
 Introduction
 ============
@@ -327,8 +328,8 @@ Potential benefits include:
   safety-relevant decisions change.
 
 * Improved traceability to support regulatory and compliance activities,
- including Cyber Resilience Act (CRA) related software assurance,
- vulnerability impact assessment, and traceability needs.
+  including Cyber Resilience Act (CRA) related software assurance,
+  vulnerability impact assessment, and traceability needs.
 
 * Increased interoperability between tools by enabling exchange of
   safety-assurance context while leveraging information that already

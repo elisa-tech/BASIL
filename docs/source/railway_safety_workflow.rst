@@ -16,6 +16,12 @@ All work items, results, and approvals below are illustrative. They do not
 represent an implemented train protection system or a claim of safety
 compliance.
 
+This is a domain example for evaluating BASIL's general-purpose workflows.
+It separates existing capabilities from candidate extensions and does not
+prescribe a railway-specific data model. The example and any resulting
+implementation proposals remain subject to maintainer and domain-expert
+review.
+
 System Context
 ==============
 
@@ -24,6 +30,33 @@ authority.
 
 The example focuses on the braking supervision function responsible for
 ensuring safe train stopping behavior.
+
+Reference Document and Hazard Origin
+====================================
+
+The reference document remains the anchor for BASIL traceability. For this
+illustrative example, assume a system-definition document identified as
+DOC-SYS-001, revision R1, with section 4.2 describing movement-authority
+supervision, braking behavior, interfaces, and operating assumptions.
+
+Hazard analysis examines those functions, interfaces, assumptions, and
+potential failures. One identified unsafe outcome is HZ-001: the train
+fails to stop before the end of movement authority. Hazard Analysis Report
+SA-001 would record the analysis, its basis, and the proposed mitigation.
+The document identifier, revision, section, and report are fictional
+examples; this PR does not supply an actual system definition or analysis.
+
+A proposed Hazard record should preserve the originating document
+reference, its revision, a section or snippet locator, the analysis
+reference, and the identification rationale. These are candidate provenance
+attributes; their storage and connection to existing BASIL mappings need
+agreement. A document revision change should remain visible when reviewing
+the hazard's analysis basis.
+
+A minimum integration to discuss is reference-document context associated
+with a Hazard and a candidate Hazard-to-Requirement mapping, followed by
+BASIL's existing requirement and test mappings. These candidate mappings
+are not implemented by this documentation change.
 
 System Hazard
 =============
@@ -229,54 +262,62 @@ Example approval:
 Traceability Relationships
 ==========================
 
-Expected relationships are shown below. Arrows summarize traceability;
-the explicit derivation, allocation, and verification links above identify
-the individual requirement and software test paths. Assumptions constrain
-the safety argument rather than replacing its hazard root.
+The following existing BASIL mapping patterns provide the foundation:
 
 ::
 
-   System Hazard HZ-001       Assumptions of Use AU-001, AU-002
-           |                              |
-           +------------------------------+
-           |
-           v
-   Safety Goal SG-001
-           |
-           v
-   Safety Function SF-001
-           |
-           v
-   System Requirement SR-001
-           |
-           v
-   ECU Requirements ECU-SR-001, ECU-SR-002
-           |
-           v
-   Software Requirements SWR-001, SWR-002
-           |
-           v
-   Software Test Cases STC-001, STC-002
-           |
-           v
-   Test Implementations (proposed repository references)
-           |
-           v
-   Software Test Runs STR-001, STR-002
-           |
-           v
-   Test Evidence (software run logs and system Test Report TR-001)
-           |
-           v
-   Hazard Analysis SA-001
-           |
-           v
-   Approval
+   Reference-document section / snippet
+       -> Software Requirement
+           -> Software Requirement
+           -> Test Specification
+               -> Test Case
+           -> Test Case
 
-System Test Case TC-001 verifies SR-001 and SF-001 and produces TR-001.
-Hazard Analysis SA-001 supports mitigation of HZ-001 independently of test
-execution; its position in the diagram groups the evidence reviewed for
-approval rather than implying that test results produce the hazard analysis.
+Test cases can reference repository implementations, and test runs record
+execution results. The paths above are supported patterns, not a requirement
+to use every intermediate item. They do not imply arbitrary mappings
+between every work-item type.
+
+For this example, the initial Hazard integration remains a proposal:
+
+::
+
+   Reference document DOC-SYS-001, revision R1, section 4.2
+       ... hazard-analysis context recorded in SA-001 ...
+       Hazard HZ-001
+           -- candidate Hazard-to-Requirement mapping -->
+       Requirement SR-001
+           ... continue through existing requirement / test mappings ...
+
+Dotted steps describe the illustrative origin workflow. The candidate
+Hazard mapping requires community agreement; the reference document
+continues to anchor traceability.
+
+The broader safety workflow below describes proposed domain semantics.
+It is not a statement that all these work-item types, mappings, or
+traceability roots are currently supported:
+
+::
+
+   Hazard HZ-001
+       -> Safety Goal SG-001
+           -> Safety Function SF-001
+               -> System Requirement SR-001
+                   -> ECU-SR-001 (ECU-SUP-001)
+                       -> SWR-001 -> STC-001 -> implementation -> STR-001
+                   -> ECU-SR-002 (ECU-BRAKE-001)
+                       -> SWR-002 -> STC-002 -> implementation -> STR-002
+
+   AU-001, AU-002: constrain SF-001 and its operating / braking assumptions
+   TC-001: system verification of SR-001 and SF-001; produces TR-001
+   SA-001: hazard-analysis basis and supporting non-test evidence
+   TR-001, STR-001, STR-002, SA-001: evidence considered during review
+
+The arrows summarize derivation, contribution, allocation, or verification
+as described in the individual sections; they are not a proposed universal
+relationship type. Hazard analysis and test evidence have separate origins.
+An approval decision would identify the reviewed revisions and evidence,
+rather than being inferred from their presence or from an editor's identity.
 
 Current BASIL Support
 =====================
@@ -291,6 +332,42 @@ BASIL already provides:
 * Traceability relationships
 * Export capabilities
 
+Generic Work-Item Option and Delivery Scope
+===========================================
+
+One implementation option under investigation is a shared work-item
+record with a configurable type and validated type-specific or
+user-defined attributes. A type definition could describe fields,
+validation, domain scope, and schema version. Record revisions should
+preserve the applicable schema and attribute values so that historical
+meaning is retained.
+
+Source provenance and optional safety-relevance assertions could use
+structured attribute groups. An assertion would identify its
+classification, rationale, asserted-by identity, target revision, and
+review or approval reference where applicable. These record explicit
+source decisions; the model does not assign safety relevance or establish
+approval merely because a field is populated.
+
+Domain-specific fields should apply only to the relevant type or use case.
+For example, this railway scenario starts with operating context. A space
+scenario could start with mission objectives and system / operational
+context before hazard analysis. These are illustrative workflows; the
+appropriate reference documents and fields require domain review.
+
+The generic model is not an agreed implementation or a commitment to a
+single database table. Compatibility with existing services, mappings,
+revision history, storage, and indexing must be assessed, including
+performance at representative data volumes. Implementation belongs in
+separate issues and PRs.
+
+Hazards are the initial safety-work-item increment to investigate.
+The minimum reference-document / Hazard / Requirement integration should
+be agreed before implementation. Priorities for the other enhancements
+remain open for community review. General relationship redesign and work
+items as traceability roots are deferred; this example does not introduce
+either change.
+
 Potential Enhancements
 ======================
 
@@ -302,7 +379,7 @@ This example highlights several potential areas for future enhancement:
 * Assumptions of Use as first-class work items
 * Explicit requirement allocation to ECUs and software components
 * Safety-standard and target-integrity-level metadata
-* Work items as traceability roots
+* Work items as traceability roots (deferred)
 * Support for non-test evidence artifacts
 * Evidence classification and typing
 * Authority-based approval permissions
@@ -335,10 +412,8 @@ Potential benefits include:
   safety-assurance context while leveraging information that already
   exists within the engineering lifecycle.
 
-For representative safety-impact analysis activities, the use of
-structured traceability could potentially reduce manual information
-collection and correlation efforts from multiple days to a matter of
-hours, depending on project size, available evidence, and automation.
+These benefits are hypotheses for evaluation. This documentation example
+contains no measured productivity results or validated time-saving estimate.
 
 Relationship to Functional Safety Workflows
 ===========================================
@@ -353,12 +428,12 @@ through requirements, verification activities, evidence, reviews, and
 approvals while identifying potential opportunities for future BASIL
 enhancements.
 
-The workflow may also serve as a basis for interoperability experiments and
-exchange formats such as Safety Relevance Assertion Capability (SRAC). In
-such scenarios, hazards, safety goals, requirements, evidence, reviews, and
-approval relationships maintained within BASIL could be represented in an
-external safety-context exchange format while preserving existing BASIL
-traceability information.
+The workflow may also serve as a basis for interoperability experiments
+with Safety Relevance Assertion Capability (SRAC). Such experiments should
+preserve source identity, revision context, explicit assertions, and
+coverage gaps. They do not establish verified SRAC interoperability or
+automatically determine safety relevance. Any export mapping for proposed
+work-item types or relationships requires separate agreement and validation.
 
 
 Author

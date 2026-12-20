@@ -23,7 +23,6 @@ It comes also with a REST web api to simplify the integration in other toolchain
    settings
    ai_suggestions
    functional_safety
-   case_studies
    e2e_testing
    notifications
    repos_scanner
@@ -35,6 +34,12 @@ It comes also with a REST web api to simplify the integration in other toolchain
    mapping_views
    custom_actions
 
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Experimental proposals:
+
+   case_studies
 
 
 Indices and tables

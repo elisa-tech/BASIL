@@ -35,6 +35,12 @@ It comes also with a REST web api to simplify the integration in other toolchain
    custom_actions
 
 
+.. toctree::
+   :maxdepth: 1
+   :caption: Experimental proposals:
+
+   case_studies
+
 
 Indices and tables
 ==================

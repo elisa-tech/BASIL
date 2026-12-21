@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from db.models.api import ApiModel
 from db.models.db_base import Base
 from db.models.document import DocumentModel, DocumentHistoryModel
@@ -12,10 +13,12 @@ from sqlalchemy.orm import mapped_column
 
 
 class ApiDocumentModel(Base):
-    __tablename__ = "document_mapping_api"
+    __tablename__ = "document_mapping_root"
     extend_existing = True
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     api_id: Mapped[int] = mapped_column(ForeignKey("apis.id", ondelete="CASCADE"))
+    root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("traceability_roots.id", ondelete="CASCADE"), nullable=True)
     api: Mapped["ApiModel"] = relationship("ApiModel", foreign_keys="ApiDocumentModel.api_id")
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     document: Mapped["DocumentModel"] = relationship("DocumentModel",
@@ -32,9 +35,10 @@ class ApiDocumentModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    def __init__(self, api, document, section, offset, coverage, created_by):
+    def __init__(self, api, document, section, offset, coverage, created_by, root_id=None):
         self.api = api
         self.api_id = api.id
+        self.root_id = root_id
         self.document = document
         self.document_id = document.id
         self.section = section
@@ -73,6 +77,7 @@ class ApiDocumentModel(Base):
     def as_dict(self, full_data=False, db_session=None):
         _dict = {'document': self.document.as_dict(full_data=full_data, db_session=db_session),
                  'relation_id': self.id,
+                 'root_id': self.root_id,
                  'section': self.section,
                  'offset': self.offset,
                  'coverage': self.coverage,
@@ -103,7 +108,7 @@ class ApiDocumentModel(Base):
 
         # Documents
         docs = db_session.query(DocumentDocumentModel).filter(
-            DocumentDocumentModel.document_mapping_api_id == self.id
+            DocumentDocumentModel.document_mapping_root_id == self.id
         ).all()
         if len(docs) > 0:
             docs_coverage = sum([x.get_waterfall_coverage(db_session) for x in docs])
@@ -116,7 +121,7 @@ class ApiDocumentModel(Base):
         waterfall_coverage = min(max(0, waterfall_coverage), 100)
         return waterfall_coverage
 
-    def fork(self, new_api, db_session):
+    def fork(self, new_api, db_session, root_id=None):
         from db.models.document_document import DocumentDocumentModel
         new_api_document = ApiDocumentModel(
             api=new_api,
@@ -124,18 +129,19 @@ class ApiDocumentModel(Base):
             section=self.section,
             offset=self.offset,
             coverage=self.coverage,
-            created_by=self.created_by
+            created_by=self.created_by,
+            root_id=root_id,
         )
         db_session.add(new_api_document)
         db_session.commit()
 
         doc_docs = db_session.query(DocumentDocumentModel).filter(
-            DocumentDocumentModel.document_mapping_api_id == self.id
+            DocumentDocumentModel.document_mapping_root_id == self.id
         ).all()
 
         for doc_doc in doc_docs:
             doc_doc.fork(
-                new_document_mapping_api=new_api_document,
+                new_document_mapping_root=new_api_document,
                 new_document_mapping_document=None,
                 db_session=db_session
             )
@@ -157,6 +163,7 @@ def receive_after_update(mapper, connection, target):
         insert_query = insert(ApiDocumentHistoryModel).values(
             id=target.id,
             api_id=target.api_id,
+            root_id=target.root_id,
             document_id=target.document_id,
             section=target.section,
             offset=target.offset,
@@ -173,6 +180,7 @@ def receive_after_insert(mapper, connection, target):
     insert_query = insert(ApiDocumentHistoryModel).values(
         id=target.id,
         api_id=target.api_id,
+        root_id=target.root_id,
         document_id=target.document_id,
         section=target.section,
         offset=target.offset,
@@ -192,11 +200,13 @@ def receive_before_delete(mapper, connection, target):
 
 
 class ApiDocumentHistoryModel(Base):
-    __tablename__ = "document_mapping_api_history"
+    __tablename__ = "document_mapping_root_history"
     extend_existing = True
     row_id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     id: Mapped[int] = mapped_column(Integer())
     api_id: Mapped[int] = mapped_column(ForeignKey("apis.id", ondelete="CASCADE"))
+    root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("traceability_roots.id", ondelete="CASCADE"), nullable=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     section: Mapped[str] = mapped_column(String())
     offset: Mapped[int] = mapped_column(Integer())

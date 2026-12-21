@@ -1,3 +1,5 @@
+from component_fixtures import root_id_for_component
+from component_fixtures import make_component_fixture
 import os
 import tempfile
 from http import HTTPStatus
@@ -5,7 +7,6 @@ from http import HTTPStatus
 import pytest
 
 from conftest import UT_USER_EMAIL
-from db.models.api import ApiModel
 from db.models.api_document import ApiDocumentModel
 from db.models.api_justification import ApiJustificationModel
 from db.models.api_sw_requirement import ApiSwRequirementModel
@@ -17,8 +18,10 @@ from db.models.sw_requirement import SwRequirementModel
 from db.models.test_case import TestCaseModel
 from db.models.test_specification import TestSpecificationModel
 from db.models.user import UserModel
+from db.models.traceability_root import TraceabilityRootModel
 
 _FIX_WARNINGS_URL = '/apis/fix-specification-warnings'
+_CHECK_URL = '/apis/check-specification'
 
 _UT_API_NAME = 'ut_fix_warnings_api'
 _UT_API_LIBRARY = 'ut_fix_warnings_library'
@@ -35,6 +38,13 @@ _ORIGINAL_SPEC = f'HEADER {_SECTION_A} {_SECTION_B} {_SECTION_C} {_SECTION_D} {_
 _SHIFTED_SPEC = f'NEW_HEADER {_SECTION_A} {_SECTION_B} {_SECTION_C} {_SECTION_D} {_SECTION_E} FOOTER'
 
 
+def _query_args(authentication, component_id):
+    return {
+        "id": component_id, "root-id": root_id_for_component(component_id), "user-id": authentication.json["id"],
+        "token": authentication.json["token"],
+    }
+
+
 def _write_spec_file(content):
     spec = tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.md')
     spec.write(content)
@@ -43,7 +53,7 @@ def _write_spec_file(content):
 
 
 def _create_api(dbi, user, spec_path, utilities):
-    api = ApiModel(
+    api = make_component_fixture(
         _UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, spec_path,
         _UT_API_CATEGORY, utilities.generate_random_hex_string8(),
@@ -132,7 +142,7 @@ def test_missing_id_returns_bad_request(client, user_authentication):
 
 
 def test_nonexistent_api_returns_not_found(client, user_authentication):
-    response = client.get(_FIX_WARNINGS_URL, query_string={'id': 999999})
+    response = client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, 999999))
     assert response.status_code == HTTPStatus.NOT_FOUND
 
 
@@ -142,7 +152,7 @@ def test_fix_warnings_returns_ok(client, user_authentication, api_with_all_mappi
     fixture = api_with_all_mappings
     _shift_spec(fixture)
 
-    response = client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    response = client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
     assert response.status_code == HTTPStatus.OK
     assert response.get_json() is True
 
@@ -151,7 +161,7 @@ def test_fix_warnings_updates_sw_requirement_offset(client, client_db, user_auth
     fixture = api_with_all_mappings
     _shift_spec(fixture)
 
-    client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
 
     client_db.session.expire(fixture['sr_map'])
     assert fixture['sr_map'].offset == _expected_new_offset(_SECTION_A)
@@ -161,7 +171,7 @@ def test_fix_warnings_updates_test_specification_offset(client, client_db, user_
     fixture = api_with_all_mappings
     _shift_spec(fixture)
 
-    client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
 
     client_db.session.expire(fixture['ts_map'])
     assert fixture['ts_map'].offset == _expected_new_offset(_SECTION_B)
@@ -171,7 +181,7 @@ def test_fix_warnings_updates_test_case_offset(client, client_db, user_authentic
     fixture = api_with_all_mappings
     _shift_spec(fixture)
 
-    client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
 
     client_db.session.expire(fixture['tc_map'])
     assert fixture['tc_map'].offset == _expected_new_offset(_SECTION_C)
@@ -181,7 +191,7 @@ def test_fix_warnings_updates_justification_offset(client, client_db, user_authe
     fixture = api_with_all_mappings
     _shift_spec(fixture)
 
-    client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
 
     client_db.session.expire(fixture['j_map'])
     assert fixture['j_map'].offset == _expected_new_offset(_SECTION_D)
@@ -191,7 +201,7 @@ def test_fix_warnings_updates_document_offset(client, client_db, user_authentica
     fixture = api_with_all_mappings
     _shift_spec(fixture)
 
-    client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
 
     client_db.session.expire(fixture['doc_map'])
     assert fixture['doc_map'].offset == _expected_new_offset(_SECTION_E)
@@ -202,7 +212,7 @@ def test_fix_warnings_updates_document_offset(client, client_db, user_authentica
 def test_no_warnings_offsets_unchanged(client, client_db, user_authentication, api_with_all_mappings):
     fixture = api_with_all_mappings
 
-    response = client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    response = client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
     assert response.status_code == HTTPStatus.OK
 
     client_db.session.expire_all()
@@ -219,8 +229,8 @@ def test_fix_warnings_is_idempotent(client, client_db, user_authentication, api_
     fixture = api_with_all_mappings
     _shift_spec(fixture)
 
-    client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
-    response = client.get(_FIX_WARNINGS_URL, query_string={'id': fixture['api'].id})
+    client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
+    response = client.get(_FIX_WARNINGS_URL, query_string=_query_args(user_authentication, fixture['api'].id))
 
     assert response.status_code == HTTPStatus.OK
     client_db.session.expire_all()
@@ -229,3 +239,117 @@ def test_fix_warnings_is_idempotent(client, client_db, user_authentication, api_
     assert fixture['tc_map'].offset == _expected_new_offset(_SECTION_C)
     assert fixture['j_map'].offset == _expected_new_offset(_SECTION_D)
     assert fixture['doc_map'].offset == _expected_new_offset(_SECTION_E)
+
+
+@pytest.mark.parametrize("actor", ["anonymous", "reader", "guest"])
+def test_fix_warnings_rejects_unauthorized_writes_without_changing_offsets(
+    client, client_db, user_authentication, reader_authentication, guest_authentication,
+    api_with_all_mappings, actor
+):
+    fixture = api_with_all_mappings
+    _shift_spec(fixture)
+    credentials = {
+        "anonymous": {"id": fixture["api"].id},
+        "reader": _query_args(reader_authentication, fixture["api"].id),
+        "guest": _query_args(guest_authentication, fixture["api"].id),
+    }[actor]
+    response = client.get(_FIX_WARNINGS_URL, query_string=credentials)
+    expected = HTTPStatus.UNAUTHORIZED if actor == "anonymous" else HTTPStatus.FORBIDDEN
+    assert response.status_code == expected
+    client_db.session.expire_all()
+    for key, section in (("sr_map", _SECTION_A), ("ts_map", _SECTION_B),
+                         ("tc_map", _SECTION_C), ("j_map", _SECTION_D), ("doc_map", _SECTION_E)):
+        assert fixture[key].offset == _expected_old_offset(section)
+
+
+@pytest.mark.parametrize("actor", ["anonymous", "reader", "guest"])
+def test_check_specification_enforces_private_component_read_permission(
+    client, client_db, user_authentication, reader_authentication, guest_authentication,
+    api_with_all_mappings, actor
+):
+    fixture = api_with_all_mappings
+    fixture["api"].read_denials = f"[{reader_authentication.json['id']}]"
+    client_db.session.commit()
+    credentials = {
+        "anonymous": {"id": fixture["api"].id},
+        "reader": _query_args(reader_authentication, fixture["api"].id),
+        "guest": _query_args(guest_authentication, fixture["api"].id),
+    }[actor]
+    assert client.get(_CHECK_URL, query_string=credentials).status_code == HTTPStatus.FORBIDDEN
+    assert client.get(_CHECK_URL, query_string=_query_args(
+        user_authentication, fixture["api"].id,
+    )).status_code == HTTPStatus.OK
+
+
+@pytest.mark.parametrize("endpoint", [_CHECK_URL, _FIX_WARNINGS_URL])
+@pytest.mark.parametrize("component_id", ["invalid", "0", "-1"])
+def test_specification_operations_validate_component_ids(
+    client, user_authentication, endpoint, component_id
+):
+    response = client.get(endpoint, query_string=_query_args(user_authentication, component_id))
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+@pytest.mark.parametrize("endpoint", [_CHECK_URL, _FIX_WARNINGS_URL])
+def test_specification_operations_require_explicit_root_selection(
+    client, client_db, user_authentication, api_with_all_mappings, endpoint
+):
+    fixture = api_with_all_mappings
+    root = TraceabilityRootModel(
+        api_id=fixture["api"].id, work_item_type="sw_requirement",
+        work_item_id=fixture["sr_map"].sw_requirement_id, work_item_version=1, order_index=0,
+    )
+    client_db.session.add(root)
+    client_db.session.commit()
+    _shift_spec(fixture)
+    query = _query_args(user_authentication, fixture["api"].id)
+    query.pop("root-id")
+    response = client.get(endpoint, query_string=query)
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    client_db.session.expire_all()
+    for key, section in (("sr_map", _SECTION_A), ("ts_map", _SECTION_B),
+                         ("tc_map", _SECTION_C), ("j_map", _SECTION_D), ("doc_map", _SECTION_E)):
+        assert fixture[key].offset == _expected_old_offset(section)
+
+
+def test_fix_warnings_records_the_authorized_editor(
+    client, client_db, user_authentication, reader_authentication, api_with_all_mappings
+):
+    fixture = api_with_all_mappings
+    editor_id = reader_authentication.json["id"]
+    fixture["api"].write_permissions = f"[{editor_id}]"
+    client_db.session.commit()
+    _shift_spec(fixture)
+    response = client.get(_FIX_WARNINGS_URL, query_string=_query_args(reader_authentication, fixture["api"].id))
+    assert response.status_code == HTTPStatus.OK
+    client_db.session.expire_all()
+    for key, section in (("sr_map", _SECTION_A), ("ts_map", _SECTION_B),
+                         ("tc_map", _SECTION_C), ("j_map", _SECTION_D), ("doc_map", _SECTION_E)):
+        assert fixture[key].offset == _expected_new_offset(section)
+        assert fixture[key].created_by_id == user_authentication.json["id"]
+        assert fixture[key].edited_by_id == editor_id
+
+
+@pytest.mark.parametrize("endpoint", [_CHECK_URL, _FIX_WARNINGS_URL])
+def test_specification_operations_report_unavailable_sources(
+    client, user_authentication, api_with_all_mappings, endpoint
+):
+    fixture = api_with_all_mappings
+    os.remove(fixture["spec_path"])
+    response = client.get(endpoint, query_string=_query_args(user_authentication, fixture["api"].id))
+    assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_repair_does_not_guess_between_repeated_text_occurrences(
+    client, client_db, user_authentication, api_with_all_mappings
+):
+    fixture = api_with_all_mappings
+    with open(fixture["spec_path"], "w") as source:
+        source.write("DUPLICATE " + _SECTION_A + " DUPLICATE " + _SECTION_A)
+    query = _query_args(user_authentication, fixture["api"].id)
+    checked = client.get(_CHECK_URL, query_string=query)
+    assert checked.status_code == HTTPStatus.OK
+    assert fixture["sr_map"].id in {item["id"] for item in checked.json["sw-requirements"]["ko"]}
+    assert client.get(_FIX_WARNINGS_URL, query_string=query).status_code == HTTPStatus.OK
+    client_db.session.expire_all()
+    assert fixture["sr_map"].offset == _expected_old_offset(_SECTION_A)

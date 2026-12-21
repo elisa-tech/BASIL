@@ -15,12 +15,14 @@ currentdir = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(1, os.path.dirname(currentdir))
 
 from api_utils import (  # noqa E402
+    get_api_specification,
     get_test_run_artifacts_dir,
     is_http_url,
     list_test_run_artifacts,
     parse_comma_separated_list,
 )
 from db.db_orm import DbInterface  # noqa E402
+from db.models.traceability_root import TraceabilityRootModel  # noqa E402
 from db.models.api import ApiModel  # noqa E402
 from db.models.api_document import ApiDocumentModel  # noqa E402
 from db.models.api_justification import ApiJustificationModel  # noqa E402
@@ -739,7 +741,7 @@ class SPDXManager:
         """
         sbom_snippets = [item for item in self.sbom if isinstance(item, SPDXSnippet)]
         for curr_snippet in sbom_snippets:
-            if snippet.name == curr_snippet.name:
+            if snippet.name == curr_snippet.name and snippet.from_file.spdx_id == curr_snippet.from_file.spdx_id:
                 if (
                     snippet.byte_range.beginIntegerRange == curr_snippet.byte_range.beginIntegerRange
                     and snippet.byte_range.endIntegerRange == curr_snippet.byte_range.endIntegerRange
@@ -752,6 +754,13 @@ class SPDXManager:
         split in Snippets and each Snippet is assigned to work items.
         This function create SPDX Snippet class describing snippet of the reference document
         """
+        root_file = getattr(self, "_root_files", {}).get((mapping.api_id, mapping.root_id))
+        if root_file is None:
+            raise ValueError(f"Mapping {mapping.id} has no exported traceability root")
+        spdx_api_ref_doc_file = root_file
+        root = dbsession.get(TraceabilityRootModel, mapping.root_id)
+        if root.work_item_type != "document":
+            return root_file
         mapping_to_id_prefix = ""
 
         if isinstance(mapping, ApiDocumentModel):
@@ -778,8 +787,15 @@ class SPDXManager:
         mapping_dict = self.clean_api_relation_dict(mapping_dict)
 
         # Read byte range values before stripping redundant fields
-        byte_range_begin = mapping_dict["offset"] + 1
-        byte_range_end = mapping_dict["offset"] + len(mapping_dict["section"]) + 1
+        item = root.resolve_work_item(dbsession) or {}
+        source = get_api_specification(item.get("url", "")) or ""
+        offset = mapping_dict["offset"]
+        section = mapping_dict["section"]
+        if not section:
+            return root_file
+        byte_range_begin = len(source[:offset].encode("utf-8")) + 1
+        byte_range_end = byte_range_begin + len(section.encode("utf-8")) - 1
+        mapping_dict["range_match"] = source[offset:offset + len(section)] == section
         snippet_annotation_dict = self.clean_snippet_annotation_dict(dict(mapping_dict))
 
         snippet_id = f"spdx:snippet:api:{api_id}:{self.getSnippetIndex()}"
@@ -791,7 +807,7 @@ class SPDXManager:
         snippet = SPDXSnippet(
             spdx_id=snippet_id,
             from_file=spdx_api_ref_doc_file,
-            name=mapping.api.raw_specification_url,
+            name=spdx_api_ref_doc_file.name,
             comment=f"Snippet of api {api} reference document",
             byte_range=PositiveIntegerRange(byte_range_begin, byte_range_end),
             creation_info=creation_info,
@@ -859,39 +875,43 @@ class SPDXManager:
             creation_info=creation_info,
         )
 
-        # Reference Document
-        file_api_ref_doc_id = f"spdx:file:basil:api:reference-document:{api_dict['id']}"
-        file_api_ref_doc_dict = {"url": api.raw_specification_url, "content": ""}
-        file_api_ref_doc_hash = self.make_hash_object(data_dict=file_api_ref_doc_dict)
-        file_api_ref_doc = SPDXFile(
-            spdx_id=file_api_ref_doc_id,
-            name=api.raw_specification_url,
-            comment=f"BASIL Reference Document for Software Component {api.api}",
-            description=f"BASIL Reference Document for Software Component {api.api} of library {api.library}",
-            purpose="specification",
-            copyright_text="",
-            verified_using=[file_api_ref_doc_hash],
-            creation_info=creation_info,
-        )
-
-        file_api_ref_doc_annotation = SPDXAnnotation(
-            spdx_id=f"spdx:annotation:basil:api:reference-document:{api_dict['id']}",
-            name=f"Annotation for BASIL Reference Document for API {api.api} with url {api.raw_specification_url}",
-            subject=file_api_ref_doc,
-            object=file_api_ref_doc_dict,
-            creation_info=creation_info,
-        )
-
+        roots = dbsession.query(TraceabilityRootModel).filter_by(api_id=api.id).order_by(
+            TraceabilityRootModel.order_index, TraceabilityRootModel.id).all()
+        self._root_files = getattr(self, "_root_files", {})
+        for root in roots:
+            root_data = root.as_dict(dbsession)
+            item = root_data.get("work_item") or {}
+            source = item.get("url", "") if root.work_item_type == "document" else ""
+            text = get_api_specification(source) if source else None
+            root_data["text_load_status"] = (
+                "loaded" if text is not None else "unavailable" if source else "not_applicable"
+            )
+            root_data["content"] = text
+            root_file = SPDXFile(
+                spdx_id=f"spdx:file:basil:api:{api.id}:root:{root.id}",
+                name=source or item.get("title", item.get("description", f"Root {root.id}")),
+                comment=f"BASIL traceability root {root.id}",
+                description=f"{root.work_item_type} revision {root.work_item_version or 'latest'}",
+                purpose="specification", copyright_text="",
+                external_identifiers=[SPDXExternalIdentifier(
+                    identifier=f"basil:traceability_roots:{root.id}", comment="BASIL traceability root identity",
+                )],
+                verified_using=[self.make_hash_object(data_dict=root_data)], creation_info=creation_info,
+            )
+            self._root_files[(api.id, root.id)] = root_file
+            self.add_to_sbom(root_file)
+            root_context = dict(root_data)
+            root_context["root_id"] = root_context.pop("id")
+            self.add_to_sbom(SPDXAnnotation(
+                spdx_id=f"spdx:annotation:basil:api:{api.id}:root:{root.id}",
+                name="BASIL traceability root and revision context", subject=root_file,
+                object=self.clean_entity_annotation_dict(root_context), creation_info=creation_info,
+            ))
+            self.addRelationship(from_element=file_api, to=[root_file],
+                                 relationship_type=SpdxRelationshipType.HAS_DOCUMENTATION)
         self.add_to_sbom(file_api)
         self.add_to_sbom(file_api_annotation)
-
-        self.add_to_sbom(file_api_ref_doc)
-        self.add_to_sbom(file_api_ref_doc_annotation)
-
-        self.addRelationship(
-            from_element=file_api, to=[file_api_ref_doc], relationship_type=SpdxRelationshipType.HAS_DOCUMENTATION
-        )
-
+        file_api_ref_doc = None
         self.addApiSwRequirements(spdx_api=file_api, spdx_api_ref_doc=file_api_ref_doc, api=api, dbsession=dbsession)
 
         self.addApiTestSpecifications(
@@ -1611,7 +1631,7 @@ class SPDXManager:
         if mapping_to == ApiTestSpecificationModel.__tablename__:
             test_specification_test_cases = (
                 dbsession.query(TestSpecificationTestCaseModel)
-                .filter(TestSpecificationTestCaseModel.test_specification_mapping_api_id == mapping_id)
+                .filter(TestSpecificationTestCaseModel.test_specification_mapping_root_id == mapping_id)
                 .all()
             )
         elif mapping_to == SwRequirementTestSpecificationModel.__tablename__:

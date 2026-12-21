@@ -133,8 +133,13 @@ describe('Test Run Creation and Verification', () => {
 
     cy.get('[id*="select-test-run-config-provision-type-"]').select(test_run_config_data.provision_type)
 
-    // Submit passing test run
+    // Verify the renamed mapping identity reaches the test-run API.
+    cy.intercept('POST', '**/mapping/api/test-runs').as('createPassingNativeRun')
     cy.get(const_data.test_run.form_submit_button_id).click()
+    cy.wait('@createPassingNativeRun').then(({ request, response }) => {
+      expect(request.body.mapped_to_type).to.eq('test_case_mapping_root')
+      expect(response.statusCode).to.eq(201)
+    })
     cy.wait(const_data.long_wait)
   })
 

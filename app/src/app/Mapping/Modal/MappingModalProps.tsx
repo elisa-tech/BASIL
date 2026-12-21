@@ -18,4 +18,5 @@ export interface MappingModalProps {
   parentRelatedToType
   loadMappingData
   setModalShowState
+  rootId?: string
 }

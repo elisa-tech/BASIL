@@ -1,5 +1,16 @@
 # CHANGE LOG
 
+## 2.0.0
+
+- Multiple version-selectable work items as traceability roots, with independent document snippets.
+- Root-aware coverage, dynamic views, checking/repair, HTML and SPDX context.
+- Searchable root selection, uploaded-file selection and revision dropdowns.
+- Native versioned Safety Assertions with immutable revision associations and usage lookup.
+- Rootless component creation; the component reference-document field is retired.
+- Mandatory transactional PostgreSQL upgrade: `db/models/migration/postgres_2_0_0.sql`.
+- Mapping tables/foreign-key fields use `mapping_root`; original source URL history is archived during upgrade.
+- Apply only with the native 2.0 application after stopping old workers; see `docs/source/native_roots.rst`.
+
 ## 1.8.x
 
 - PostgreSQL as default database

@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """Tests for TestRunPluginPresets (GET /mapping/api/test-run-plugins-presets)."""
 
 import os
@@ -54,7 +55,7 @@ def _write_spec_tempfile(spec_content: str) -> str:
 
 
 def _make_api_model(raw_spec_path: str, user, utilities) -> ApiModel:
-    return ApiModel(
+    return make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

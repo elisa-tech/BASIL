@@ -6,16 +6,19 @@ Key Concepts
 
 
 ------------------
-Reference Document
+Traceability Roots
 ------------------
 
-With BASIL it is possible to create work items and justifications against any plain text file that we can call generically Reference Document.
-BASIL will follow any changes to the Reference Document and that will affect the relationship to the work items.
-Usually the Reference Document, as a plain text file, it is stored in a git repository.
-To keep track of all the version of the Reference Document in BASIL, a user can define multiple versions of a Software Component and relate to each version a specific commit of the Reference Document.
-Using a specific commit, each version will be fixed and the relationships defined to the work items will persists.
-So this way the changes to the Reference Document are not affecting the relationships.
-If we want to setup BASIL in a way that any changes to the Reference Document will affect work item relationships, we can have just one Software Component version that is connected to the head of the git repository where the Reference Document is stored.
+A software component can have several work items as traceability roots.
+A plain-text document root supports independent snippets and mappings. Other
+work-item types use a unit-length section for completeness calculations.
+Roots can follow the latest BASIL work-item revision or pin an explicit revision.
+
+A document's revision pins its BASIL record and URL. Reproducible source bytes
+require an immutable URL or a separately versioned artifact. Changes to an
+external file are detected as stale mappings or snippets.
+
+See :doc:`native_roots` for management, coverage, checking, migration and Safety Assertions.
 
 
 -----------------

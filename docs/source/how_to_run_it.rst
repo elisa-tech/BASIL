@@ -256,3 +256,10 @@ You can stop running containers, the one that you can see listed with the **ps**
 .. toctree::
    :maxdepth: 1
    :caption: Contents:
+
+Upgrading to 2.0
+----------------
+
+Existing PostgreSQL installations require the consolidated native-root migration.
+Stop old workers, prepare the matching native code and follow :doc:`native_roots`.
+Creating missing tables at startup does not upgrade existing columns or mappings.

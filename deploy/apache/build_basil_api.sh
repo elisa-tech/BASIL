@@ -42,7 +42,7 @@ echo -------------------------------------------------------------------
 cd ~
 echo $(pwd)
 echo "---  Build Backend API: call clone_basil_repo_if_needed() -------------------"
-clone_basil_repo_if_needed "${BASIL_REPOSITORY}" "${BASIL_BUILD_DIR}" ${CLONEBASIL} ${BASIL_GITGOBACK} "${BASIL_COMMITBEFORE}"
+clone_basil_repo_if_needed "${BASIL_REPOSITORY}" "${BASIL_BUILD_DIR}" "${BASIL_GITCLONE:-1}" "${BASIL_GITGOBACK:-0}" "${BASIL_COMMITBEFORE}"
 
 
 ## --- COPY local replica of repository to $BASIL_API and change to that directory ------------
@@ -75,7 +75,8 @@ echo "--------------------------------------------------------------------------
 if ! [ -d $TEST_RUNS_BASE_DIR ]; then
     mkdir -p $TEST_RUNS_BASE_DIR
 fi
-chmod -R 755 $TEST_RUNS_BASE_DIR
+chown -R www-data:www-data "$TEST_RUNS_BASE_DIR"
+chmod -R 755 "$TEST_RUNS_BASE_DIR"
 
 ## --- configure directory $BASIL_API and add folder -------------------
 if ! [ -d $BASIL_API/api/ssh_keys ]; then
@@ -122,8 +123,9 @@ $VIRTUAL_ENV/bin/pip install --no-cache-dir -r $BASIL_API/requirements.txt
 echo --- configure folder structure:
 chown -R www-data:www-data $BASIL_API/api/ssh_keys
 chmod -R 750 $BASIL_API/api/ssh_keys
-mkdir -p $BASIL_API/api/user-files
-chmod -R 750 $BASIL_API/api/user-files
+mkdir -p "$BASIL_API/api/user-files"
+chown -R www-data:www-data "$BASIL_API/api/user-files"
+chmod -R 750 "$BASIL_API/api/user-files"
 mkdir -p $BASIL_API/db/sqlite3
 mkdir -p $BASIL_API/db/models
 chmod -R a+rw $BASIL_API/db

@@ -68,11 +68,38 @@ export function registerCommands() {
   })
 
   Cypress.Commands.add('fill_form_api', (_id, _action, _obj, type_before_check, clear_before_type) => {
+    // Mapping scenarios explicitly provision a source root after the rootless
+    // component has been created. The application request itself stays native.
+    if (_action === 'add' && type_before_check && _obj.raw_specification_url) {
+      cy.intercept({ method: 'POST', url: '**/apis', middleware: true }, (request) => {
+        const payload = typeof request.body === 'string' ? JSON.parse(request.body) : request.body
+        request.on('response', async (response) => {
+          const component = typeof response.body === 'string' ? JSON.parse(response.body) : response.body
+          if (response.statusCode !== 201 || payload.api !== _obj.api) return
+          const rootUrl = request.url.replace(/\/apis(?:\?.*)?$/, '/mapping/roots')
+          const result = await fetch(rootUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              'api-id': component.id, 'user-id': payload['user-id'], token: payload.token,
+              'work-item-type': 'document',
+              'work-item': {
+                title: 'Mapping fixture source', description: 'Source for this browser mapping scenario',
+                'document-type': 'file', 'spdx-relation': '', url: _obj.raw_specification_url
+              }
+            })
+          })
+          expect(result.status).to.eq(201)
+        })
+      })
+    }
+
     let i
     let curr_key
     let curr_key_hashes
     for (i = 0; i < Object.keys(_obj).length; i++) {
       curr_key = Object.keys(_obj)[i]
+      if (curr_key === 'raw_specification_url') continue
       curr_key_hashes = curr_key.replaceAll('_', '-')
       if (type_before_check == true) {
         if (clear_before_type == true) {

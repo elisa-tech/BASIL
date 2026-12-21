@@ -236,3 +236,15 @@ Download exported file:
     curl -X GET "http://localhost:5000/spdx/apis/export-download?api-id=123&user-id=456&token=abc123&filename=my_export.jsonld"
 
 The exported SPDX documents provide comprehensive traceability information that can be used for compliance, auditing, and analysis purposes while maintaining full compatibility with the SPDX 3.0.1 specification.
+
+BASIL 2.0 root context
+----------------------
+
+HTML identifies each root and its selected work-item revision. SPDX uses separate
+root files and annotations, and each snippet references its own root file.
+Review source-load status and range-match metadata in the exported annotations.
+
+Native Safety Assertions are not yet exchanged as versioned assertion
+associations by this SPDX exporter. Preserve them through the supported BASIL
+APIs while evaluating Phase 2 interoperability. Propose an external SRAC adapter
+only if the agreed API/SPDX approach leaves required information unresolved.

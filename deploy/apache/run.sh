@@ -16,7 +16,7 @@ cd "$SCRIPT_DIR"
 source .env
 source ./common.sh
 
-set -e
+set -eo pipefail
 
 echo ===================================================================
 echo BASIL Apache Deployment

@@ -1,4 +1,4 @@
-import { splitUserFileToTmtPath } from './constants'
+import { getMappingTableName, splitUserFileToTmtPath } from './constants'
 
 describe('splitUserFileToTmtPath', () => {
   test('splits a container user-file path and strips .fmf', () => {
@@ -34,5 +34,25 @@ describe('splitUserFileToTmtPath', () => {
       repository: '',
       relativePath: ''
     })
+  })
+})
+
+describe('native mapping table names', () => {
+  test.each([
+    ['sw-requirement', 'sw_requirement_mapping_root'],
+    ['test-specification', 'test_specification_mapping_root'],
+    ['test-case', 'test_case_mapping_root'],
+    ['document', 'document_mapping_root'],
+    ['justification', 'justification_mapping_root']
+  ])('uses the native table for a direct %s mapping', (type, table) => {
+    expect(getMappingTableName(type, 'api')).toBe(table)
+  })
+
+  test.each([
+    ['test-case', 'sw-requirement', 'test_case_mapping_sw_requirement'],
+    ['test-case', 'test-specification', 'test_case_mapping_test_specification'],
+    ['document', 'document', 'document_mapping_document']
+  ])('preserves nested %s to %s table identities', (type, parent, table) => {
+    expect(getMappingTableName(type, parent)).toBe(table)
   })
 })

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from db.models.api import ApiModel
 from db.models.db_base import Base
 from db.models.justification import JustificationModel, JustificationHistoryModel
@@ -12,10 +13,12 @@ from sqlalchemy.orm import mapped_column
 
 
 class ApiJustificationModel(Base):
-    __tablename__ = "justification_mapping_api"
+    __tablename__ = "justification_mapping_root"
     extend_existing = True
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     api_id: Mapped[int] = mapped_column(ForeignKey("apis.id", ondelete="CASCADE"))
+    root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("traceability_roots.id", ondelete="CASCADE"), nullable=True)
     api: Mapped["ApiModel"] = relationship("ApiModel", foreign_keys="ApiJustificationModel.api_id")
     justification_id: Mapped[int] = mapped_column(ForeignKey("justifications.id", ondelete="CASCADE"))
     justification: Mapped["JustificationModel"] = relationship("JustificationModel",
@@ -32,9 +35,10 @@ class ApiJustificationModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    def __init__(self, api, justification, section, offset, coverage, created_by):
+    def __init__(self, api, justification, section, offset, coverage, created_by, root_id=None):
         self.api = api
         self.api_id = api.id
+        self.root_id = root_id
         self.justification = justification
         self.justification_id = justification.id
         self.section = section
@@ -73,6 +77,7 @@ class ApiJustificationModel(Base):
     def as_dict(self, full_data=False, db_session=None):
         _dict = {'justification': self.justification.as_dict(full_data=full_data, db_session=db_session),
                  'relation_id': self.id,
+                 'root_id': self.root_id,
                  'section': self.section,
                  'offset': self.offset,
                  'coverage': self.coverage,
@@ -92,14 +97,15 @@ class ApiJustificationModel(Base):
             _dict["updated_at"] = self.updated_at.strftime(Base.dt_format_str)
         return _dict
 
-    def fork(self, new_api, db_session):
+    def fork(self, new_api, db_session, root_id=None):
         new_api_justification = ApiJustificationModel(
             api=new_api,
             justification=self.justification,
             section=self.section,
             offset=self.offset,
             coverage=self.coverage,
-            created_by=self.created_by
+            created_by=self.created_by,
+            root_id=root_id,
         )
         db_session.add(new_api_justification)
         db_session.commit()
@@ -129,6 +135,7 @@ def receive_after_update(mapper, connection, target):
         insert_query = insert(ApiJustificationHistoryModel).values(
             id=target.id,
             api_id=target.api_id,
+            root_id=target.root_id,
             justification_id=target.justification_id,
             section=target.section,
             offset=target.offset,
@@ -145,6 +152,7 @@ def receive_after_insert(mapper, connection, target):
     insert_query = insert(ApiJustificationHistoryModel).values(
         id=target.id,
         api_id=target.api_id,
+        root_id=target.root_id,
         justification_id=target.justification_id,
         section=target.section,
         offset=target.offset,
@@ -164,12 +172,14 @@ def receive_before_delete(mapper, connection, target):
 
 
 class ApiJustificationHistoryModel(Base):
-    __tablename__ = "justification_mapping_api_history"
+    __tablename__ = "justification_mapping_root_history"
     __table_args__ = {"sqlite_autoincrement": True}
     extend_existing = True
     row_id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     id: Mapped[int] = mapped_column(Integer())
     api_id: Mapped[int] = mapped_column(ForeignKey("apis.id", ondelete="CASCADE"))
+    root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("traceability_roots.id", ondelete="CASCADE"), nullable=True)
     justification_id: Mapped[int] = mapped_column(ForeignKey("justifications.id", ondelete="CASCADE"))
     section: Mapped[str] = mapped_column(String())
     offset: Mapped[int] = mapped_column(Integer())

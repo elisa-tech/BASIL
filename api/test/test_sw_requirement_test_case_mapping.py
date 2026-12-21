@@ -1,10 +1,10 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
 from http import HTTPStatus
 
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from db.models.sw_requirement import SwRequirementModel
 from db.models.api_sw_requirement import ApiSwRequirementModel
 from db.models.sw_requirement_sw_requirement import SwRequirementSwRequirementModel
@@ -62,7 +62,7 @@ def mapped_api_sr_tc_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -112,7 +112,7 @@ def mapped_api_sr_sr_tc_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

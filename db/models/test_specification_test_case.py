@@ -18,10 +18,10 @@ class TestSpecificationTestCaseModel(Base):
     __tablename__ = "test_case_mapping_test_specification"
     extend_existing = True
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
-    test_specification_mapping_api_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("test_specification_mapping_api.id", ondelete="CASCADE"))
-    test_specification_mapping_api: Mapped[Optional["ApiTestSpecificationModel"]] = relationship(
-        "ApiTestSpecificationModel", foreign_keys="TestSpecificationTestCaseModel.test_specification_mapping_api_id")
+    test_specification_mapping_root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("test_specification_mapping_root.id", ondelete="CASCADE"))
+    test_specification_mapping_root: Mapped[Optional["ApiTestSpecificationModel"]] = relationship(
+        "ApiTestSpecificationModel", foreign_keys="TestSpecificationTestCaseModel.test_specification_mapping_root_id")
     test_specification_mapping_sw_requirement_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("test_specification_mapping_sw_requirement.id", ondelete="CASCADE"))
     test_specification_mapping_sw_requirement: Mapped[Optional["SwRequirementTestSpecificationModel"]] = relationship(
@@ -41,22 +41,22 @@ class TestSpecificationTestCaseModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     def __init__(self,
-                 test_specification_mapping_api,
+                 test_specification_mapping_root,
                  test_specification_mapping_sw_requirement,
                  test_case,
                  coverage,
                  created_by):
 
-        if test_specification_mapping_api:
-            self.test_specification_mapping_api = test_specification_mapping_api
-            self.test_specification_mapping_api_id = test_specification_mapping_api.id
+        if test_specification_mapping_root:
+            self.test_specification_mapping_root = test_specification_mapping_root
+            self.test_specification_mapping_root_id = test_specification_mapping_root.id
             self.test_specification_mapping_sw_requirement = None
             self.test_specification_mapping_sw_requirement_id = None
         elif test_specification_mapping_sw_requirement:
             self.test_specification_mapping_sw_requirement = test_specification_mapping_sw_requirement
             self.test_specification_mapping_sw_requirement_id = test_specification_mapping_sw_requirement.id
-            self.test_specification_mapping_api = None
-            self.test_specification_mapping_api_id = None
+            self.test_specification_mapping_root = None
+            self.test_specification_mapping_root_id = None
         self.test_case = test_case
         self.test_case_id = test_case.id
         self.coverage = coverage
@@ -69,7 +69,7 @@ class TestSpecificationTestCaseModel(Base):
 
     def __repr__(self) -> str:
         return f"TestSpecificationTestCaseModel(id={self.id!r}, " \
-               f"test_specification_mapping_api_id={self.test_specification_mapping_api_id!r}, " \
+               f"test_specification_mapping_root_id={self.test_specification_mapping_root_id!r}, " \
                f"test_specification_mapping_sw_requirement={self.test_specification_mapping_sw_requirement_id!r}, " \
                f"test_case_id={self.test_case_id!r}, " \
                f"coverage={self.coverage!r})"
@@ -77,7 +77,7 @@ class TestSpecificationTestCaseModel(Base):
     def as_dict(self, full_data=False, db_session=None):
 
         _dict = {'relation_id': self.id,
-                 'test_specification_mapping_api_id': self.test_specification_mapping_api_id,
+                 'test_specification_mapping_root_id': self.test_specification_mapping_root_id,
                  'test_specification_mapping_sw_requirement_id': self.test_specification_mapping_sw_requirement_id,
                  'coverage': self.coverage,
                  'covered': self.coverage,
@@ -86,14 +86,14 @@ class TestSpecificationTestCaseModel(Base):
 
         _dict['gap'] = _dict['coverage'] - _dict['covered']
 
-        if self.test_specification_mapping_api_id:
-            _dict['api'] = {'id': self.test_specification_mapping_api.api_id}
-            _dict['test_specification'] = {'id': self.test_specification_mapping_api.test_specification.id}
+        if self.test_specification_mapping_root_id:
+            _dict['api'] = {'id': self.test_specification_mapping_root.api_id}
+            _dict['test_specification'] = {'id': self.test_specification_mapping_root.test_specification.id}
         if self.test_specification_mapping_sw_requirement_id:
-            if self.test_specification_mapping_sw_requirement.sw_requirement_mapping_api:
+            if self.test_specification_mapping_sw_requirement.sw_requirement_mapping_root:
                 _dict['sw_requirement'] = {
                     'id': self.test_specification_mapping_sw_requirement
-                    .sw_requirement_mapping_api.sw_requirement_id}
+                    .sw_requirement_mapping_root.sw_requirement_id}
             else:
                 _dict['sw_requirement'] = {
                     'id': self.test_specification_mapping_sw_requirement
@@ -132,9 +132,9 @@ class TestSpecificationTestCaseModel(Base):
         except NoResultFound:
             return None
 
-    def fork(self, new_test_specification_mapping_api, new_test_specification_mapping_sw_requirement, db_session):
+    def fork(self, new_test_specification_mapping_root, new_test_specification_mapping_sw_requirement, db_session):
         new_test_specification_test_case = TestSpecificationTestCaseModel(
-            test_specification_mapping_api=new_test_specification_mapping_api,
+            test_specification_mapping_root=new_test_specification_mapping_root,
             test_specification_mapping_sw_requirement=new_test_specification_mapping_sw_requirement,
             test_case=self.test_case,
             coverage=self.coverage,
@@ -157,7 +157,7 @@ def receive_after_update(mapper, connection, target):
     if version > -1:
         insert_query = insert(TestSpecificationTestCaseHistoryModel).values(
             id=target.id,
-            test_specification_mapping_api_id=target.test_specification_mapping_api_id,
+            test_specification_mapping_root_id=target.test_specification_mapping_root_id,
             test_specification_mapping_sw_requirement_id=target.test_specification_mapping_sw_requirement_id,
             test_case_id=target.test_case_id,
             coverage=target.coverage,
@@ -172,7 +172,7 @@ def receive_after_update(mapper, connection, target):
 def receive_after_insert(mapper, connection, target):
     insert_query = insert(TestSpecificationTestCaseHistoryModel).values(
         id=target.id,
-        test_specification_mapping_api_id=target.test_specification_mapping_api_id,
+        test_specification_mapping_root_id=target.test_specification_mapping_root_id,
         test_specification_mapping_sw_requirement_id=target.test_specification_mapping_sw_requirement_id,
         test_case_id=target.test_case_id,
         coverage=target.coverage,
@@ -198,7 +198,7 @@ class TestSpecificationTestCaseHistoryModel(Base):
     extend_existing = True
     row_id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     id: Mapped[int] = mapped_column(Integer())
-    test_specification_mapping_api_id: Mapped[Optional[int]] = mapped_column(Integer())
+    test_specification_mapping_root_id: Mapped[Optional[int]] = mapped_column(Integer())
     test_specification_mapping_sw_requirement_id: Mapped[Optional[int]] = mapped_column(Integer())
     test_case_id: Mapped[int] = mapped_column(Integer())
     coverage: Mapped[int] = mapped_column(Integer())
@@ -212,12 +212,12 @@ class TestSpecificationTestCaseHistoryModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
     def __init__(self, id,
-                 test_specification_mapping_api_id,
+                 test_specification_mapping_root_id,
                  test_specification_mapping_sw_requirement_id,
                  test_case_id, coverage, created_by_id, edited_by_id, version):
 
         self.id = id
-        self.test_specification_mapping_api_id = test_specification_mapping_api_id
+        self.test_specification_mapping_root_id = test_specification_mapping_root_id
         self.test_specification_mapping_sw_requirement_id = test_specification_mapping_sw_requirement_id
         self.test_case_id = test_case_id
         self.coverage = coverage
@@ -229,7 +229,7 @@ class TestSpecificationTestCaseHistoryModel(Base):
     def __repr__(self) -> str:
         return f"TestSpecificationTestCaseHistoryModel(row_id={self.row_id!r}, " \
                f"id={self.id!r}, version={self.version!r}, " \
-               f"test_specification_mapping_api_id={self.test_specification_mapping_api_id!r}, " \
+               f"test_specification_mapping_root_id={self.test_specification_mapping_root_id!r}, " \
                f"test_specification_mapping_sw_requirement_id=" \
                f"{self.test_specification_mapping_sw_requirement_id!r}, " \
                f"test_case_id={self.test_case_id!r}, " \

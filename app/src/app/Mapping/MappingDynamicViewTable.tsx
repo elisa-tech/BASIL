@@ -39,6 +39,7 @@ import { useAuth } from '../User/AuthProvider'
 export interface MappingDynamicViewTableProps {
   api
   dynamicViewData
+  onSelectRoot?: (rootId: string) => void
   setDocModalInfo
   setTsModalInfo
   setTcModalInfo
@@ -59,7 +60,7 @@ export interface MappingDynamicViewTableProps {
   showIndirectTestSpecifications
 }
 
-const MappingDynamicViewTable: React.FunctionComponent<MappingDynamicViewTableProps> = ({
+const SingleRootDynamicViewTable: React.FunctionComponent<MappingDynamicViewTableProps> = ({
   api,
   dynamicViewData,
   setDocModalInfo,
@@ -1046,40 +1047,39 @@ const MappingDynamicViewTable: React.FunctionComponent<MappingDynamicViewTablePr
               </Flex>
             </Flex>
           </CardBody>
-          {firstSnippet &&
-            (firstSnippet[Constants._SRs_]?.length > 0 ||
-              firstSnippet[Constants._TSs_]?.length > 0 ||
-              firstSnippet[Constants._TCs_]?.length > 0) && (
-              <CardBody>
+          {(srGroup.snippets || [])
+            .filter((snippet) => snippet.match)
+            .map((snippet) => (
+              <CardBody key={snippet.relation_id}>
                 {renderNestedSwRequirements(
-                  firstSnippet[Constants._SRs_],
-                  firstSnippet.section,
-                  firstSnippet.offset,
+                  snippet[Constants._SRs_],
+                  snippet.section,
+                  snippet.offset,
                   Constants._SR,
                   '',
-                  srGroup,
+                  { ...srGroup, snippets: [snippet] },
                   Constants._SR
                 )}
                 {renderNestedTestSpecifications(
-                  firstSnippet[Constants._TSs_],
-                  firstSnippet.section,
-                  firstSnippet.offset,
+                  snippet[Constants._TSs_],
+                  snippet.section,
+                  snippet.offset,
                   Constants._SR,
                   '',
-                  srGroup,
+                  { ...srGroup, snippets: [snippet] },
                   Constants._SR
                 )}
                 {renderNestedTestCases(
-                  firstSnippet[Constants._TCs_],
-                  firstSnippet.section,
-                  firstSnippet.offset,
+                  snippet[Constants._TCs_],
+                  snippet.section,
+                  snippet.offset,
                   Constants._SR,
                   '',
-                  srGroup,
+                  { ...srGroup, snippets: [snippet] },
                   Constants._SR
                 )}
               </CardBody>
-            )}
+            ))}
         </Card>
         <Divider />
       </React.Fragment>
@@ -1196,6 +1196,21 @@ const MappingDynamicViewTable: React.FunctionComponent<MappingDynamicViewTablePr
               </Flex>
             </Flex>
           </CardBody>
+          {(tsGroup.snippets || [])
+            .filter((snippet) => snippet.match && snippet[Constants._TCs_]?.length)
+            .map((snippet) => (
+              <CardBody key={snippet.relation_id}>
+                {renderNestedTestCases(
+                  snippet[Constants._TCs_],
+                  snippet.section,
+                  snippet.offset,
+                  Constants._TS,
+                  '',
+                  { ...tsGroup, snippets: [snippet] },
+                  Constants._TS
+                )}
+              </CardBody>
+            ))}
         </Card>
         <Divider />
       </React.Fragment>
@@ -1741,6 +1756,34 @@ const MappingDynamicViewTable: React.FunctionComponent<MappingDynamicViewTablePr
         </div>
       )}
     </div>
+  )
+}
+
+const MappingDynamicViewTable: React.FunctionComponent<MappingDynamicViewTableProps> = (props) => {
+  const views = props.dynamicViewData?.root_views
+  if (!Array.isArray(views)) return <SingleRootDynamicViewTable {...props} />
+  return (
+    <>
+      {views.map((view) => (
+        <section key={view.root.id} data-traceability-root={view.root.id} onClickCapture={() => props.onSelectRoot?.(String(view.root.id))}>
+          <h3>
+            {view.root.work_item?.title || view.root.work_item?.description || 'Traceability root'} · {view.root.version_mode}
+          </h3>
+          {(view.sections || [])
+            .filter(
+              (section) =>
+                (section.snippets || []).length > 0 &&
+                !['sw_requirements', 'test_specifications', 'test_cases', 'justifications', 'documents'].some((key) => section[key]?.length)
+            )
+            .map((section) => (
+              <p key={section.offset} data-unassigned-snippet={section.offset}>
+                {section.section} — No work items
+              </p>
+            ))}
+          <SingleRootDynamicViewTable {...props} dynamicViewData={view} />
+        </section>
+      ))}
+    </>
   )
 }
 

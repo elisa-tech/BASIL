@@ -104,16 +104,17 @@ describe(
     })
 
     it('The card shows the avatar of another creator', () => {
-      cy.intercept({ method: 'GET', url: /\/mapping\/api\/sw-requirements\?/ }, (req) => {
+      cy.intercept({ method: 'GET', url: /\/mapping\/root\/specifications\?/ }, (req) => {
         req.continue((res) => {
           replaceCreator(res.body, const_data.users.admin.username, OTHER_USERNAME)
         })
-      })
+      }).as('creatorRootView')
       cy.intercept(
         { method: 'GET', url: new RegExp('/user/avatar\\?.*target-username=' + OTHER_USERNAME) },
         { statusCode: 200, body: { type: 'custom', data: OTHER_USER_AVATAR } }
       ).as('otherCreatorAvatar')
       visitMapping(apiId)
+      cy.wait('@creatorRootView').its('response.statusCode').should('eq', 200)
       cy.wait('@otherCreatorAvatar')
       cy.get(const_data.mapping.table_matching_id, { timeout: uiTimeout })
         .find('.created-by-label', { timeout: uiTimeout })

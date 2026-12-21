@@ -4,7 +4,6 @@ These endpoints are cheap to exercise: no heavy fixtures, mostly GET, and they a
 direct line coverage for Version, Library, CustomActions, TestingSupportInitDb, and
 AIHealthCheck.
 """
-import os
 from http import HTTPStatus
 from pathlib import Path
 
@@ -47,7 +46,7 @@ def test_libraries_get_returns_sorted_distinct_libraries(client, user_authentica
         "category": "test_category",
         "library": "test_library_misc",
         "library-version": "1",
-        "raw-specification-url": os.path.realpath(__file__),
+
         "tags": "tag1",
         "implementation-file": "",
         "implementation-file-from-row": 0,

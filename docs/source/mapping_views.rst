@@ -13,6 +13,9 @@ Overview
 --------
 
 When you open a Software Component, BASIL displays the Mapping page.
+In 2.0, first select one traceability root or **All roots**. Each document keeps its own text and snippet offsets; component coverage aggregates all roots.
+See :doc:`native_roots` for the new workflow.
+
 At the top of the page a **Mapping view** dropdown lets you choose how the reference document and its work items are presented.
 
 Each view is designed for a different purpose.

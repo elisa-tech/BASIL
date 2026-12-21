@@ -36,6 +36,7 @@ export interface TestSpecificationFormProps {
   parentData
   parentRelatedToType
   parentType
+  rootId?: string
 }
 
 export const TestSpecificationForm: React.FunctionComponent<TestSpecificationFormProps> = ({
@@ -53,7 +54,8 @@ export const TestSpecificationForm: React.FunctionComponent<TestSpecificationFor
   modalSection,
   parentData,
   parentRelatedToType,
-  parentType
+  parentType,
+  rootId
 }: TestSpecificationFormProps) => {
   const auth = useAuth()
 
@@ -231,6 +233,7 @@ export const TestSpecificationForm: React.FunctionComponent<TestSpecificationFor
       token: auth.token
     }
 
+    if (rootId) data['root-id'] = rootId
     if (modalIndirect == true || formVerb == 'PUT') {
       data['relation-id'] = parentData.relation_id
       data['relation-to'] = parentRelatedToType

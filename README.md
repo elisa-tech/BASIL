@@ -99,3 +99,7 @@ BASIL The FuSa Spice documentation is available [here](https://basil-the-fusa-sp
 - [ELISA Blog](https://elisa.tech/blog/)
 - [tmt - github](https://github.com/teemtee/tmt)
 - [tmt - documentation](https://tmt.readthedocs.io/en/stable/)
+
+## BASIL 2.0 upgrade
+
+Components now use configurable traceability roots. Existing PostgreSQL installations require the consolidated migration after old workers stop and the native application code is prepared. See [native roots, Safety Assertions and upgrade instructions](docs/source/native_roots.rst).

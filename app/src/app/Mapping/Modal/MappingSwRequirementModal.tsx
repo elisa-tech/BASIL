@@ -24,6 +24,7 @@ export interface MappingSwRequirementModalProps {
   setModalShowState
   setModalOffset
   setModalSection
+  rootId?: string
 }
 
 export const MappingSwRequirementModal: React.FunctionComponent<MappingSwRequirementModalProps> = ({
@@ -43,7 +44,8 @@ export const MappingSwRequirementModal: React.FunctionComponent<MappingSwRequire
   modalDescription = '',
   api,
   setModalOffset,
-  setModalSection
+  setModalSection,
+  rootId
 }: MappingSwRequirementModalProps) => {
   const [isModalOpen, setIsModalOpen] = React.useState(false)
   const [swRequirements, setSwRequirements] = React.useState([])
@@ -142,6 +144,7 @@ export const MappingSwRequirementModal: React.FunctionComponent<MappingSwRequire
           <TabContentBody hasPadding>
             <SwRequirementForm
               api={api}
+              rootId={rootId}
               formAction={modalAction}
               formData={modalFormData}
               formVerb={modalVerb}
@@ -167,6 +170,7 @@ export const MappingSwRequirementModal: React.FunctionComponent<MappingSwRequire
               modalSection={modalSection}
               setModalOffset={setModalOffset}
               setModalSection={setModalSection}
+              rootId={rootId}
             />
           </TabContentBody>
         </TabContent>

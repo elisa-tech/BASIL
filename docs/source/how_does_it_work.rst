@@ -28,9 +28,9 @@ A new window will pop up.
 
 To create a new Software Component you have to fill all mandatory fields and click **Confirm**.
 
-The **Specification Url/Path** field define the document that you want to use as reference for you work items.
-In other words you will be able to create a relationship between any work item and a section of your choice of that document.
-The document can be a Sw Specification document or a Source Code file or any other plain text document do you want.
+Components start without a reference document. Open the component mapping page and select **Manage Roots**.
+Add a document by URL or uploaded file, or search for an existing work item and select its revision.
+See :doc:`native_roots` for the 2.0 workflow and mandatory PostgreSQL upgrade.
 
 
 -----------------
@@ -41,7 +41,7 @@ Work Item Mapping
 Create your first Work Item
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Once you have a software component you can start creating work items and defining the mapping relation to the Specification file.
+Once you have a software component and at least one configured root, you can create work items and map them to the selected root.
 On doing so, click on the Sw Component name you just created.
 
 .. image:: _static/_images/create_work_item_1.png
@@ -100,16 +100,9 @@ On doing so you will be able to see all the modification applied to it along the
 Check work items against a new version of the Specification
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-To check work items mapping against a new version of a Software Specification you can click the 3 dots menu button under the column **Action** on the row of the desired Software Component.
-That will show a contextual menu where you can select **Check Spec**.
-Another view will pop up with a form filled with data from the current version.
-Here you can specify the url or the absolute path of the new Specification.
-To perform the analysis click **Confirm**.
-Once the analysis is completed you will see a report where for each work items you can have:
-
-+ OK : The mapped section exists in the new Specification in the same position
-+ KO : The exact mapping doesn't exists in the new Specification
-+ Warnings : The mapped section exists in the new Specification in another position
+Open **Manage Roots** and use **Check source** for the desired document root.
+The analysis reports current, repairable and unresolved mappings for that root only.
+Missing text or multiple possible locations require manual review.
 
 Fork a new version of the Software Component
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -118,23 +111,18 @@ To create a new version of a Software Component you can click the 3 dots menu bu
 That will show a contextual menu where you can select **New Version**.
 Another view will pop up partially filled with data from the current version.
 In that Form you can add the new version value and click **Confirm**.
-That will create a new Software Component and will fork all the direct mapping of work items against the specification.
-This way all the changes to work items to the new version doesn't affect the work items in the previous version.
+This copies the component's roots, snippets and mappings while reusing unchanged engineering work items.
+Pin root revisions or fork individual work items when changes must remain independent.
+Component-level Safety Assertions remain associated with the original component revision.
 
 
 Fix warnings of work items mapping in a new Software Component version
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The workflow to create a new version and fix mapping warnings is following:
-
-+ Once you have a new Specification for the selected Software Component you can check the new specification as explained at *Check work items against a new version of the Specification*.
-+ Create a new version of the Software Component as explained at *Fork a new version of the Software Component*
-+ At this point you will have something to fix!
-  To Fix all the mapping warnings you can click the 3 dots menu button under the column action on the row of the desired Software Component.
-  That will show a contextual menu where you can select **Check Spec**.
-  Another view will pop up partially filled with data from the current version.
-  Only if the Specification Url/Path is the one of the Software Component you will see the button **Fix Warnings** enabled.
-  Click the **Fix Warnings** button and all the work items section offset will be fixed.
+Open **Manage Roots** for the component version, select the document root and use **Check source**.
+An authorized writer can select **Repair offsets** to move ranges with one unambiguous matching location.
+The operation also repairs persistent snippet offsets for that root and preserves the original creator.
+It does not repair another root, resolve ambiguous text or approve safety determinations.
 
 
 Export library data in SPDX format

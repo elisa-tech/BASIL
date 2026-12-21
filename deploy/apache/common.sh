@@ -18,9 +18,11 @@ clone_basil_repo_if_needed() {
     local _CLONEBASIL=${3//[^0-9-]/}
     local _GITGOBACK=${4//[^0-9-]/}
     local _COMMITBEFORE="${5}"
+    _CLONEBASIL=${_CLONEBASIL:-0}
+    _GITGOBACK=${_GITGOBACK:-0}
     echo "DBG: --- Function: clone_basil_repo_if_needed() --- \$_CLONEBASIL:  ${_CLONEBASIL} ----"
     # --- check if BASIL repository should be cloned ---------------------------------------------------
-    if (( _CLONEBASIL = 0 )); then
+    if (( _CLONEBASIL == 0 )); then
         echo "DBG: --- Function: clone_basil_repo_if_needed()  if [ $_CLONEBASIL -eq 0 ]; then ----"
         # rm -R $_BASIL_BUILD_DIR
         if ! [ -d $_BASIL_BUILD_DIR ]; then
@@ -46,6 +48,10 @@ clone_basil_repo_if_needed() {
     echo "--- change directory to: ${_BASIL_BUILD_DIR} --------------------------------------------"
     printf 'DBG: $_GITGOBACK <%q>\n' "${_GITGOBACK}" # check if non-pritable chars (\r \n) exist
     cd "${_BASIL_BUILD_DIR}" || { echo "Error: Folder $_BASIL_BUILD_DIR not found!"; exit 1; }
+    if (( _GITGOBACK == 0 )); then
+        echo "--- Keep the checked-out source revision $(git rev-parse HEAD) ---"
+        return 0
+    fi
     if (( _GITGOBACK < 0 )); then
         # --- validate correct time format of $_COMMITBEFORE
         if [[ ! "$_COMMITBEFORE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}\ [+-][0-9]{4}$ ]]; then

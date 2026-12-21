@@ -19,6 +19,7 @@ It comes also with a REST web api to simplify the integration in other toolchain
 
    how_does_it_work
    key_concepts
+   native_roots
    how_to_run_it
    settings
    ai_suggestions

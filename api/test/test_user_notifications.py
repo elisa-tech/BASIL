@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """HTTP tests for UserNotifications (GET/PUT/DELETE /user/notifications)."""
 import os
 import tempfile
@@ -5,7 +6,6 @@ from http import HTTPStatus
 
 import pytest
 
-from db.models.api import ApiModel
 from db.models.notification import NotificationModel
 from db.models.user import UserModel
 from conftest import UT_USER_EMAIL
@@ -31,7 +31,7 @@ def _create_api(client_db, utilities, owner_email=UT_USER_EMAIL):
     raw_spec = tempfile.NamedTemporaryFile(mode="w", delete=False)
     raw_spec.write(_UT_API_RAW_SPEC)
     raw_spec.close()
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

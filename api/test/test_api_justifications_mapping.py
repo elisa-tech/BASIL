@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
@@ -57,11 +58,11 @@ def _with_auth(user_authentication, mapping_data):
 
 def _create_api_without_mappings(client_db, utilities):
     user = client_db.session.query(UserModel).filter(UserModel.email == UT_USER_EMAIL).one()
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, 'stub.md',
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), 'stub.impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, 'stub.md',
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), 'stub.impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     client_db.session.add(ut_api)
     client_db.session.commit()
     return ut_api
@@ -77,11 +78,11 @@ def restricted_api_db(client_db, ut_user_db, ut_reader_user_db, utilities):
     raw_spec.write(_UT_API_RAW_RESTRICTED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_api.read_denials = f"[{ut_reader_user_db.id}]"
     client_db.session.add(ut_api)
     client_db.session.commit()
@@ -102,11 +103,11 @@ def unmapped_api_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_UNMAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     client_db.session.add(ut_api)
     client_db.session.commit()
 
@@ -126,11 +127,11 @@ def mapped_api_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_justification = JustificationModel(f'Justification #{utilities.generate_random_hex_string8()}', user)
     ut_api_justification_mapping = ApiJustificationModel(
         ut_api,

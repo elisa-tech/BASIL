@@ -9,7 +9,7 @@
 project = 'BASIL'
 copyright = '2025, Luigi Pellecchia'
 author = 'Luigi Pellecchia'
-release = '1.0.0'
+release = '2.0.0'
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration

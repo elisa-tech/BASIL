@@ -9,7 +9,168 @@ on:
         description: 'Unique ID'
         required: false
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  cancel_superseded:
+    name: Cancel superseded branch runs
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo,
+              workflow_id: 'build.yaml',
+              branch: context.ref.replace('refs/heads/', ''),
+              event: 'push',
+              per_page: 100
+            })
+            for (const run of data.workflow_runs) {
+              if (run.id < context.runId && run.status !== 'completed') {
+                try {
+                  await github.rest.actions.cancelWorkflowRun({ ...context.repo, run_id: run.id })
+                } catch (error) {
+                  if (![404, 409].includes(error.status)) throw error
+                }
+              }
+            }
+
+  phase1_api:
+    name: PostgreSQL API regression suite
+    runs-on: ubuntu-24.04
+    env:
+      BASIL_DB_PASSWORD: test_password
+      BASIL_DB_PORT: 5432
+      BASIL_TESTING: '1'
+      TEST_RUNS_BASE_DIR: /tmp/basil-test-runs
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: basil-admin
+          POSTGRES_PASSWORD: test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run API regression suite
+        timeout-minutes: 10
+        run: pytest -v api/test --cov=api --cov-branch --cov-report=term --junitxml=api-results.xml
+      - name: Upload API test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-api-results
+          path: api-results.xml
+
+  frontend:
+    name: Frontend types, unit tests and production build
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm test -- --runInBand --coverage
+      - run: npm run build
+
+  upgrade_rehearsal:
+    name: Upgrade an original BASIL installation to native roots
+    runs-on: ubuntu-24.04
+    env:
+      TEST_RUNS_BASE_DIR: /tmp/basil-upgrade-test-runs
+      BASIL_DB_PASSWORD: test_password
+      BASIL_DB_PORT: 5432
+      BASIL_TESTING: '1'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: basil-admin
+          POSTGRES_PASSWORD: test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Seed a separate database with the original application
+        run: |
+          mkdir -p /tmp/basil-legacy-install
+          git archive 6f9d1f0799455b21d92f10d5353cdc5891076eb8 | tar -x -C /tmp/basil-legacy-install
+          PYTHONPATH=/tmp/basil-legacy-install:/tmp/basil-legacy-install/api python deploy/verify_phase1_upgrade.py seed
+      - name: Apply the consolidated upgrade twice
+        run: |
+          python deploy/migrate_2_0.py --database phase1_upgrade_rehearsal
+          python deploy/migrate_2_0.py --database phase1_upgrade_rehearsal
+      - name: Verify the upgraded installation with the new application
+        run: PYTHONPATH=.:api python deploy/verify_phase1_upgrade.py verify
+
+  documentation:
+    name: Build documentation and check deployment scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install sphinx==8.2.3
+      - run: python -m sphinx -b html docs/source /tmp/basil-docs
+      - name: Validate deployment shell syntax
+        run: |
+          for deployment_script in deploy/apache/*.sh
+          do
+            bash -n "$deployment_script"
+          done
+      - name: Verify current-source deployment preserves its checkout
+        run: |
+          deployment_test_directory=$(mktemp -d)
+          git -C "$deployment_test_directory" init
+          git -C "$deployment_test_directory" config user.name "deployment-test"
+          git -C "$deployment_test_directory" config user.email "deployment@example.test"
+          touch "$deployment_test_directory/source.txt"
+          git -C "$deployment_test_directory" add source.txt
+          git -C "$deployment_test_directory" commit -m "Deployment source fixture"
+          deployment_expected_head=$(git -C "$deployment_test_directory" rev-parse HEAD)
+          (
+            cd deploy/apache
+            source ./common.sh
+            clone_basil_repo_if_needed unused "$deployment_test_directory" 0 0 ""
+          )
+          test "$(git -C "$deployment_test_directory" rev-parse HEAD)" = "$deployment_expected_head"
+          test -z "$(git -C "$deployment_test_directory" status --porcelain)"
+
   lint:
     name: Lint Python and JavaScript
     runs-on: ubuntu-24.04
@@ -29,7 +190,7 @@ jobs:
           pip install flake8
 
       - name: Run flake8
-        run: flake8 api/ db/
+        run: flake8 api/ db/ deploy/migrate_2_0.py deploy/verify_phase1_upgrade.py
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -69,7 +230,14 @@ jobs:
           sed -i 's/^BASIL_ADMIN_PASSWORD=.*/BASIL_ADMIN_PASSWORD=dummy_password/' deploy/apache/.env
           sed -i 's/^BASIL_DB_PASSWORD=.*/BASIL_DB_PASSWORD=dbSecret123/' deploy/apache/.env
           TEMPDIR=$(mktemp -d)
-          sed -i "s|^BASIL_DB_PASSWORD=.*|BASIL_DB_PASSWORD=${TEMPDIR}|" deploy/apache/.env
+          sed -i "s|^BASIL_TEST_RUNS_BASE_DIR=.*|BASIL_TEST_RUNS_BASE_DIR=${TEMPDIR}|" deploy/apache/.env
+          sed -i 's/^BASIL_GITCLONE=.*/BASIL_GITCLONE=0/' deploy/apache/.env
+
+      - name: Prepare the exact source revision for Apache
+        run: |
+          sudo git clone "https://github.com/${{ github.repository }}.git" /tmp/basil
+          sudo git -C /tmp/basil checkout "${{ github.sha }}"
+          test "$(sudo git -C /tmp/basil rev-parse HEAD)" = "${{ github.sha }}"
 
       - name: Make deploy/apache/run.sh executable
         run: chmod +x deploy/apache/run.sh
@@ -106,8 +274,7 @@ jobs:
           install: false
           browser: chrome
           working-directory: ./app
-          spec: 'cypress/**/*.cy.js'
-          command: npx cypress run --browser chrome --spec cypress/**/login.cy.js --env failFast=true
+          spec: 'cypress/e2e/login.cy.js,cypress/e2e/phase1_railway.cy.js,cypress/e2e/specification_permissions.cy.js,cypress/e2e/mapping_roots.cy.js,cypress/e2e/work_item_creator.cy.js'
         env:
           LIBGL_ALWAYS_SOFTWARE: 1
 
@@ -130,6 +297,10 @@ jobs:
 
   build_and_test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
 
       - name: Checkout
@@ -201,24 +372,30 @@ jobs:
           curl -vf http://localhost:$BASIL_APP_PORT
 
       - name: Set up Python
+        if: matrix.shard == 0
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Install python dependencies
+        if: matrix.shard == 0
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: API unit testing
+        if: matrix.shard == 0
+        timeout-minutes: 10
         run: |
           pytest -v ./api/test --cov=api --cov-branch --cov-report=term --cov-report=html
 
       - name: Create tarball of coverage report
+        if: matrix.shard == 0
         run: |
           tar -czf api-htmlcov.tar.gz htmlcov
 
       - name: Upload coverage report artifact
+        if: matrix.shard == 0
         uses: actions/upload-artifact@v4
         with:
           name: api-coverage-html-report
@@ -242,7 +419,7 @@ jobs:
       - name: Install app dependencies and cypress-fail-fast (CI only)
         run: |
           npm ci
-          npm install --no-save cypress-fail-fast@7.1.1
+          npm install --no-save cypress-fail-fast@8.2.0
         working-directory: ./app
 
       - name: Cypress E2E Testing Chrome
@@ -251,16 +428,24 @@ jobs:
           install: false
           browser: chrome
           working-directory: ./app
-          spec: 'cypress/**/*.cy.js'
-          command: npx cypress run --browser chrome --spec cypress/**/*.cy.js --env failFast=true
+          command: node cypress/run-shard.cjs
         env:
           LIBGL_ALWAYS_SOFTWARE: 1
+          BROWSER_SHARD: ${{ matrix.shard }}
+          BROWSER_SHARD_COUNT: 4
+
+      - name: Upload browser execution summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-results-${{ matrix.shard }}
+          path: app/cypress-results-*.json
 
       - name: Upload Cypress screenshots
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: cypress-screenshots
+          name: cypress-screenshots-${{ matrix.shard }}
           path: |
             app/cypress/screenshots
             api/user-files
@@ -291,12 +476,12 @@ jobs:
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: tmt-logs
+          name: tmt-logs-${{ matrix.shard }}
           path: tmt-logs.tar.gz
 
       - name: Upload Podman logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: podman-logs
+          name: podman-logs-${{ matrix.shard }}
           path: podman-logs/

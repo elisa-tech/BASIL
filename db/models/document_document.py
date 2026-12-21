@@ -16,10 +16,10 @@ class DocumentDocumentModel(Base):
     __tablename__ = "document_mapping_document"
     extend_existing = True
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
-    document_mapping_api: Mapped[Optional["ApiDocumentModel"]] = relationship(
-        "ApiDocumentModel", foreign_keys="DocumentDocumentModel.document_mapping_api_id")
-    document_mapping_api_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("document_mapping_api.id", ondelete="CASCADE"), nullable=True)
+    document_mapping_root: Mapped[Optional["ApiDocumentModel"]] = relationship(
+        "ApiDocumentModel", foreign_keys="DocumentDocumentModel.document_mapping_root_id")
+    document_mapping_root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("document_mapping_root.id", ondelete="CASCADE"), nullable=True)
     document_mapping_document_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("document_mapping_document.id", ondelete="CASCADE"), nullable=True)
     document_mapping_document: Mapped[Optional["DocumentDocumentModel"]] = relationship(
@@ -43,11 +43,11 @@ class DocumentDocumentModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    def __init__(self, document_mapping_document, document_mapping_api, document,
+    def __init__(self, document_mapping_document, document_mapping_root, document,
                  section, offset, coverage, created_by):
-        if document_mapping_api:
-            self.document_mapping_api = document_mapping_api
-            self.document_mapping_api_id = document_mapping_api.id
+        if document_mapping_root:
+            self.document_mapping_root = document_mapping_root
+            self.document_mapping_root_id = document_mapping_root.id
         if document_mapping_document:
             self.document_mapping_document = document_mapping_document
             self.document_mapping_document_id = document_mapping_document.id
@@ -72,8 +72,8 @@ class DocumentDocumentModel(Base):
         return tmp
 
     def get_parent_document(self):
-        if self.document_mapping_api_id:
-            return self.document_mapping_api.document
+        if self.document_mapping_root_id:
+            return self.document_mapping_root.document
         if self.document_mapping_document_id:
             return self.document_mapping_document.document
         return None
@@ -89,7 +89,7 @@ class DocumentDocumentModel(Base):
 
     def as_dict(self, full_data=False, db_session=None):
         _dict = {'relation_id': self.id,
-                 'document_mapping_api_id': self.document_mapping_api_id,
+                 'document_mapping_root_id': self.document_mapping_root_id,
                  'document_mapping_document_id': self.document_mapping_document_id,
                  'coverage': self.coverage,
                  'covered': self.get_waterfall_coverage(db_session),
@@ -98,9 +98,9 @@ class DocumentDocumentModel(Base):
 
         _dict['gap'] = min(max(0, _dict['coverage'] - _dict['covered']), 100)
 
-        if self.document_mapping_api_id:
-            _dict['api'] = {'id': self.document_mapping_api.api_id}
-            _dict['direct_document'] = {'id': self.document_mapping_api.document.id}
+        if self.document_mapping_root_id:
+            _dict['api'] = {'id': self.document_mapping_root.api_id}
+            _dict['direct_document'] = {'id': self.document_mapping_root.document.id}
         elif self.document_mapping_document_id:
             _dict['indirect_document'] = {
                 'id': self.document_mapping_document.get_parent_document().id}
@@ -144,10 +144,10 @@ class DocumentDocumentModel(Base):
         waterfall_coverage = min(max(0, waterfall_coverage), 100)
         return waterfall_coverage
 
-    def fork(self, new_document_mapping_document=None, new_document_mapping_api=None, db_session=None):
+    def fork(self, new_document_mapping_document=None, new_document_mapping_root=None, db_session=None):
         new_document_document = DocumentDocumentModel(
             document_mapping_document=new_document_mapping_document,
-            document_mapping_api=new_document_mapping_api,
+            document_mapping_root=new_document_mapping_root,
             document=self.document,
             section=self.section,
             offset=self.offset,
@@ -162,7 +162,7 @@ class DocumentDocumentModel(Base):
         for doc_doc in doc_docs:
             doc_doc.fork(
                 new_document_mapping_document=new_document_document,
-                new_document_mapping_api=None,
+                new_document_mapping_root=None,
                 db_session=db_session
             )
         db_session.commit()
@@ -182,7 +182,7 @@ def receive_after_update(mapper, connection, target):
     if version > -1:
         insert_query = insert(DocumentDocumentHistoryModel).values(
             id=target.id,
-            document_mapping_api_id=target.document_mapping_api_id,
+            document_mapping_root_id=target.document_mapping_root_id,
             document_mapping_document_id=target.document_mapping_document_id,
             document_id=target.document_id,
             section=target.section,
@@ -199,7 +199,7 @@ def receive_after_update(mapper, connection, target):
 def receive_after_insert(mapper, connection, target):
     insert_query = insert(DocumentDocumentHistoryModel).values(
         id=target.id,
-        document_mapping_api_id=target.document_mapping_api_id,
+        document_mapping_root_id=target.document_mapping_root_id,
         document_mapping_document_id=target.document_mapping_document_id,
         document_id=target.document_id,
         section=target.section,
@@ -224,8 +224,8 @@ class DocumentDocumentHistoryModel(Base):
     extend_existing = True
     row_id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     id: Mapped[int] = mapped_column(Integer())
-    document_mapping_api_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("document_mapping_api.id", ondelete="CASCADE"), nullable=True
+    document_mapping_root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("document_mapping_root.id", ondelete="CASCADE"), nullable=True
     )
     document_mapping_document_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("document_mapping_document.id", ondelete="CASCADE"), nullable=True
@@ -244,10 +244,10 @@ class DocumentDocumentHistoryModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    def __init__(self, id, document_mapping_api_id, document_mapping_document_id, document_id, section, offset,
+    def __init__(self, id, document_mapping_root_id, document_mapping_document_id, document_id, section, offset,
                  coverage, created_by_id, edited_by_id, version):
         self.id = id
-        self.document_mapping_api_id = document_mapping_api_id
+        self.document_mapping_root_id = document_mapping_root_id
         self.document_mapping_document_id = document_mapping_document_id
         self.document_id = document_id
         self.section = section
@@ -264,14 +264,14 @@ class DocumentDocumentHistoryModel(Base):
                f"section={self.section!r}, " \
                f"offset={self.offset!r}, " \
                f"coverage={self.coverage!r}," \
-               f"document_mapping_api_id={self.document_mapping_api_id!r}, " \
+               f"document_mapping_root_id={self.document_mapping_root_id!r}, " \
                f"document_mapping_document_id={self.document_mapping_document_id!r}, " \
                f"document_id={self.document_id!r}), " \
                f"created_by={self.created_by.username!r})"
 
     def as_dict(self, full_data=False):
         _dict = {'id': self.id,
-                 'document_mapping_api_id': self.document_mapping_api_id,
+                 'document_mapping_root_id': self.document_mapping_root_id,
                  'document_mapping_document_id': self.document_mapping_document_id,
                  'document_id': self.document_id,
                  'section': self.section,

@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 import json
 import logging
 import os
@@ -199,7 +200,7 @@ def comprehensive_spdx_test_data(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # Create API
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

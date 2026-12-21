@@ -1,9 +1,9 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
 from http import HTTPStatus
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from db.models.document import DocumentModel
 from db.models.api_document import ApiDocumentModel
 from conftest import UT_USER_EMAIL, UT_USER_NAME
@@ -62,11 +62,11 @@ def unmapped_api_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     client_db.session.add(ut_api)
     client_db.session.commit()
 
@@ -89,11 +89,11 @@ def mapped_api_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_document = DocumentModel('doc_title', 'doc_description', 'doc_type', 'doc_spdx_relation',
                                 'doc_url', 'doc_section', 0, 1, user)
     ut_api_doc_mapping = ApiDocumentModel(ut_api, ut_document, _UT_API_SPEC_SECTION_WITH_MAPPING,

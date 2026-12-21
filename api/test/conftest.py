@@ -7,8 +7,8 @@ import pytest
 import string
 import random
 from api import api
+from component_fixtures import make_component_fixture
 from db import db_orm
-from db.models.api import ApiModel
 from db.models.api_sw_requirement import ApiSwRequirementModel
 from db.models.db_base import Base
 import db.models.init_db as init_db
@@ -171,11 +171,11 @@ def api_sr_db(client_db, ut_user_db, utilities):
     raw_spec.write(raw_mapped_spec)
     raw_spec.close()
 
-    ut_api = ApiModel('ut_api#' + utilities.generate_random_hex_string8(),
-                      'ut_api_library', 'v1.0.0', raw_spec.name,
-                      'ut_api_category', utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      0, 42,
-                      'ut_api_tags', user)
+    ut_api = make_component_fixture('ut_api#' + utilities.generate_random_hex_string8(),
+                                    'ut_api_library', 'v1.0.0', raw_spec.name,
+                                    'ut_api_category', utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    0, 42,
+                                    'ut_api_tags', user)
     ut_sw_requirement = SwRequirementModel(f'SW req #{utilities.generate_random_hex_string8()}',
                                            'SW shall work as well as possible.', user)
     ut_api_requirement_mapping = ApiSwRequirementModel(ut_api, ut_sw_requirement, section,

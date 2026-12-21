@@ -80,7 +80,7 @@ echo "--------------------------------------------------------------------------
 ## --- Clone BASIL repo if needed --------------------------------------------------------
 echo "   Build Frontend: Clone BASIL-Repository if needed! "
 
-clone_basil_repo_if_needed "${BASIL_REPOSITORY}" "${BASIL_BUILD_DIR}" ${CLONEBASIL} ${BASIL_GITGOBACK} "${BASIL_COMMITBEFORE}"
+clone_basil_repo_if_needed "${BASIL_REPOSITORY}" "${BASIL_BUILD_DIR}" "${BASIL_GITCLONE:-1}" "${BASIL_GITGOBACK:-0}" "${BASIL_COMMITBEFORE}"
 
 ## --- Chnge directory -------------------------------------------------------------------------------
 echo "   Build Frontend: Change Directory, go to: \$BASIL_BUILD_APP: ${BASIL_BUILD_APP} --- "

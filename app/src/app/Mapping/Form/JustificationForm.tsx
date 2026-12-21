@@ -33,6 +33,7 @@ export interface JustificationFormProps {
   modalOffset
   modalSection
   parentData
+  rootId?: string
 }
 
 export const JustificationForm: React.FunctionComponent<JustificationFormProps> = ({
@@ -47,7 +48,8 @@ export const JustificationForm: React.FunctionComponent<JustificationFormProps> 
   modalFormSubmitState = 'waiting',
   modalOffset,
   modalSection,
-  parentData
+  parentData,
+  rootId
 }: JustificationFormProps) => {
   const auth = useAuth()
   const [descriptionValue, setDescriptionValue] = React.useState(formData.description)
@@ -143,6 +145,7 @@ export const JustificationForm: React.FunctionComponent<JustificationFormProps> 
       token: auth.token
     }
 
+    if (rootId) data['root-id'] = rootId
     if (formVerb == 'PUT' || formVerb == 'DELETE') {
       data['relation-id'] = parentData.relation_id
       data['justification']['id'] = formData.id

@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """HTTP tests for GET /mapping/history (MappingHistory)."""
 import os
 import tempfile
@@ -6,7 +7,6 @@ from http import HTTPStatus
 import pytest
 
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from db.models.document import DocumentModel
 from db.models.api_document import ApiDocumentModel
 from db.models.document_document import DocumentDocumentModel
@@ -66,7 +66,7 @@ def _create_api_with_api_document_mapping(client_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -132,7 +132,7 @@ def document_document_mapping_db(client_db, ut_user_db, utilities):
     )
     ut_nested_document = _get_document(client_db, utilities)
     ut_document_document_mapping = DocumentDocumentModel(
-        document_mapping_api=ut_api_document_mapping,
+        document_mapping_root=ut_api_document_mapping,
         document_mapping_document=None,
         document=ut_nested_document,
         section="Nested section",

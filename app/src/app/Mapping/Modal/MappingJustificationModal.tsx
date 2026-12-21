@@ -20,7 +20,8 @@ export const MappingJustificationModal: React.FunctionComponent<MappingModalProp
   modalDescription = '',
   parentData,
   loadMappingData,
-  api
+  api,
+  rootId
 }: MappingModalProps) => {
   const [isModalOpen, setIsModalOpen] = React.useState(false)
 
@@ -107,6 +108,7 @@ export const MappingJustificationModal: React.FunctionComponent<MappingModalProp
             <TabContentBody hasPadding>
               <JustificationForm
                 api={api}
+                rootId={rootId}
                 formAction={modalAction}
                 formData={modalFormData}
                 formVerb={modalVerb}
@@ -129,6 +131,7 @@ export const MappingJustificationModal: React.FunctionComponent<MappingModalProp
                 modalSection={modalSection}
                 setModalOffset={setModalOffset}
                 setModalSection={setModalSection}
+                rootId={rootId}
               />
             </TabContentBody>
           </TabContent>

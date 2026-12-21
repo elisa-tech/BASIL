@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """HTTP tests for GET /apis/history (ApiHistory)."""
 import os
 import tempfile
@@ -45,7 +46,7 @@ def _create_api_via_orm(client_db, utilities):
     raw_spec.write("BASIL UT: API History raw specification content.")
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -75,7 +76,7 @@ def _create_api_via_http(client, user_authentication, utilities):
         "category": _UT_API_CATEGORY,
         "library": _UT_API_LIBRARY,
         "library-version": _UT_API_LIBRARY_VERSION,
-        "raw-specification-url": os.path.realpath(__file__),
+
         "tags": _UT_API_TAGS,
         "implementation-file": "",
         "implementation-file-from-row": _UT_API_IMPLEMENTATION_FILE_FROM_ROW,
@@ -98,7 +99,7 @@ def _update_api_via_http(client, user_authentication, api_id, api_name, override
         "checksum": "",
         "library": _UT_API_LIBRARY,
         "library-version": _UT_API_LIBRARY_VERSION,
-        "raw-specification-url": os.path.realpath(__file__),
+
         "tags": "modified_tags",
         "implementation-file": "",
         "implementation-file-from-row": 0,

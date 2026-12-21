@@ -1,5 +1,5 @@
 export const API_BASE_URL = 'http://localhost:5000'
-export const BASIL_VERSION = '1.8.13'
+export const BASIL_VERSION = '2.0.0'
 export const TESTING_FARM_COMPOSES_URL = 'https://api.dev.testing-farm.io/v0.1/composes'
 export const force_reload = true
 
@@ -136,7 +136,8 @@ export const JSON_HEADER = {
 }
 
 export const getMappingTableName = (workItemType: string, parentType: string) => {
-  let parent_table = workItemType + _M_ + parentType
+  const mappingParent = parentType === _A ? 'root' : parentType
+  let parent_table = workItemType + _M_ + mappingParent
   parent_table = parent_table.replaceAll('-', '_')
   return parent_table
 }

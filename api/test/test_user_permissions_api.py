@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """HTTP tests for UserPermissionsApi (GET/PUT /user/permissions/api)."""
 import os
 import tempfile
@@ -30,7 +31,7 @@ def _create_api(client_db, utilities, owner_email=UT_USER_EMAIL):
     raw_spec = tempfile.NamedTemporaryFile(mode="w", delete=False)
     raw_spec.write(_UT_API_RAW_SPEC)
     raw_spec.close()
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

@@ -24,6 +24,7 @@ from api_utils import (  # noqa E402
 )
 
 from db.db_orm import DbInterface  # noqa E402
+from db.models.traceability_root import TraceabilityRootModel  # noqa E402
 from db.models.api import ApiModel  # noqa E402
 from db.models.api_document import ApiDocumentModel  # noqa E402
 from db.models.api_justification import ApiJustificationModel  # noqa E402
@@ -60,6 +61,15 @@ class TraceabilityGenerator:
     Generate traceability from the scan results.
     """
 
+    def _root_for_api(self, api_model):
+        root_id = getattr(api_model, "_scanner_root_id", None)
+        if root_id is not None:
+            return root_id
+        roots = self.dbi.session.query(TraceabilityRootModel).filter_by(api_id=api_model.id).all()
+        if len(roots) != 1:
+            raise ValueError("The scanner requires an explicitly selected traceability root")
+        return roots[0].id
+
     def __init__(self, traceability: dict, user_id: int, logfile: str) -> None:
         self.traceability = traceability
         self.user_id = user_id
@@ -79,6 +89,7 @@ class TraceabilityGenerator:
 
             new_api_justification = ApiJustificationModel(
                 api=api_model,
+                root_id=self._root_for_api(api_model),
                 justification=new_justification,
                 section=snippet["section"],
                 offset=snippet["offset"],
@@ -114,6 +125,7 @@ class TraceabilityGenerator:
 
             new_api_document = ApiDocumentModel(
                 api=api_model,
+                root_id=self._root_for_api(api_model),
                 document=new_document,
                 section=snippet["section"],
                 offset=snippet["offset"],
@@ -128,9 +140,9 @@ class TraceabilityGenerator:
             children = document.get("documents", []) or []
             if not children:
                 continue
-            parent_mapping_api = new_api_document
+            parent_mapping_root = new_api_document
             self._generate_nested_documents(
-                parent_mapping_api=parent_mapping_api,
+                parent_mapping_root=parent_mapping_root,
                 parent_mapping_document=None,
                 children_documents=children,
                 snippet=snippet,
@@ -170,7 +182,7 @@ class TraceabilityGenerator:
 
     def _generate_nested_documents(
         self,
-        parent_mapping_api: Optional[ApiDocumentModel],
+        parent_mapping_root: Optional[ApiDocumentModel],
         parent_mapping_document: Optional[DocumentDocumentModel],
         children_documents: List[dict],
         snippet: dict,
@@ -185,7 +197,7 @@ class TraceabilityGenerator:
             mapped_child_doc = self._get_or_create_document(child)
             link = DocumentDocumentModel(
                 document_mapping_document=parent_mapping_document,
-                document_mapping_api=parent_mapping_api,
+                document_mapping_root=parent_mapping_root,
                 document=mapped_child_doc,
                 section=snippet["section"],
                 offset=snippet["offset"],
@@ -199,7 +211,7 @@ class TraceabilityGenerator:
             grand_children = child.get("documents", []) or []
             if grand_children:
                 self._generate_nested_documents(
-                    parent_mapping_api=None,
+                    parent_mapping_root=None,
                     parent_mapping_document=link,
                     children_documents=grand_children,
                     snippet=snippet,
@@ -215,6 +227,7 @@ class TraceabilityGenerator:
             )
             new_api_software_requirement = ApiSwRequirementModel(
                 api=api_model,
+                root_id=self._root_for_api(api_model),
                 sw_requirement=new_software_requirement,
                 section=snippet["section"],
                 offset=snippet["offset"],
@@ -232,7 +245,7 @@ class TraceabilityGenerator:
             for ts in test_specifications:
                 ts_model = self._get_or_create_test_specification(test_specification_dict=ts)
                 ts_link = SwRequirementTestSpecificationModel(
-                    sw_requirement_mapping_api=new_api_software_requirement,
+                    sw_requirement_mapping_root=new_api_software_requirement,
                     sw_requirement_mapping_sw_requirement=None,
                     test_specification=ts_model,
                     coverage=ts.get("coverage", 0),
@@ -248,7 +261,7 @@ class TraceabilityGenerator:
             for tc in test_cases:
                 tc_model = self._get_or_create_test_case(test_case_dict=tc)
                 tc_link = SwRequirementTestCaseModel(
-                    sw_requirement_mapping_api=new_api_software_requirement,
+                    sw_requirement_mapping_root=new_api_software_requirement,
                     sw_requirement_mapping_sw_requirement=None,
                     test_case=tc_model,
                     coverage=tc.get("coverage", 0),
@@ -261,9 +274,9 @@ class TraceabilityGenerator:
             children = software_requirement.get("software_requirements", []) or []
             if not children:
                 continue
-            parent_mapping_api = new_api_software_requirement
+            parent_mapping_root = new_api_software_requirement
             self._generate_nested_sw_requirements(
-                parent_mapping_api=parent_mapping_api,
+                parent_mapping_root=parent_mapping_root,
                 parent_mapping_sw_requirement=None,
                 children_sw_requirements=children,
             )
@@ -289,7 +302,7 @@ class TraceabilityGenerator:
 
     def _generate_nested_sw_requirements(
         self,
-        parent_mapping_api: Optional[ApiSwRequirementModel],
+        parent_mapping_root: Optional[ApiSwRequirementModel],
         parent_mapping_sw_requirement: Optional[SwRequirementSwRequirementModel],
         children_sw_requirements: List[dict],
     ) -> List[SwRequirementSwRequirementModel]:
@@ -302,7 +315,7 @@ class TraceabilityGenerator:
         for child in children_sw_requirements:
             mapped_child_sw = self._get_or_create_software_requirement(software_requirement_dict=child)
             link = SwRequirementSwRequirementModel(
-                sw_requirement_mapping_api=parent_mapping_api,
+                sw_requirement_mapping_root=parent_mapping_root,
                 sw_requirement_mapping_sw_requirement=parent_mapping_sw_requirement,
                 sw_requirement=mapped_child_sw,
                 coverage=child.get("coverage", 0),
@@ -317,7 +330,7 @@ class TraceabilityGenerator:
             for ts in test_specifications:
                 ts_model = self._get_or_create_test_specification(test_specification_dict=ts)
                 ts_link = SwRequirementTestSpecificationModel(
-                    sw_requirement_mapping_api=None,
+                    sw_requirement_mapping_root=None,
                     sw_requirement_mapping_sw_requirement=link,
                     test_specification=ts_model,
                     coverage=ts.get("coverage", 0),
@@ -331,7 +344,7 @@ class TraceabilityGenerator:
             for tc in test_cases:
                 tc_model = self._get_or_create_test_case(test_case_dict=tc)
                 tc_link = SwRequirementTestCaseModel(
-                    sw_requirement_mapping_api=None,
+                    sw_requirement_mapping_root=None,
                     sw_requirement_mapping_sw_requirement=link,
                     test_case=tc_model,
                     coverage=tc.get("coverage", 0),
@@ -343,7 +356,7 @@ class TraceabilityGenerator:
             grand_children = child.get("software_requirements", []) or []
             if grand_children:
                 self._generate_nested_sw_requirements(
-                    parent_mapping_api=None,
+                    parent_mapping_root=None,
                     parent_mapping_sw_requirement=link,
                     children_sw_requirements=grand_children,
                 )
@@ -357,6 +370,7 @@ class TraceabilityGenerator:
 
             new_api_test_specification = ApiTestSpecificationModel(
                 api=api_model,
+                root_id=self._root_for_api(api_model),
                 test_specification=new_test_specification,
                 section=snippet["section"],
                 offset=snippet["offset"],
@@ -397,6 +411,7 @@ class TraceabilityGenerator:
             new_test_case = self._get_or_create_test_case(test_case_dict=test_case)
             new_api_test_case = ApiTestCaseModel(
                 api=api_model,
+                root_id=self._root_for_api(api_model),
                 test_case=new_test_case,
                 section=snippet["section"],
                 offset=snippet["offset"],
@@ -462,7 +477,6 @@ class TraceabilityGenerator:
                     api=api["api"],
                     library=api["library"],
                     library_version=api["library_version"],
-                    raw_specification_url=api["api_reference_document"],
                     category="",
                     checksum="",
                     implementation_file="",
@@ -481,6 +495,24 @@ class TraceabilityGenerator:
 
             with open(reference_document_filepath, "w") as f:
                 f.write(api["api_reference_document"])
+
+            root = self.dbi.session.query(TraceabilityRootModel).filter_by(
+                api_id=api_model.id, work_item_type="document"
+            ).order_by(TraceabilityRootModel.order_index, TraceabilityRootModel.id).first()
+            if root is None:
+                document = DocumentModel(
+                    "Repository scan source", "Source generated by the repository scanner.",
+                    "file", "", reference_document_filepath, "", 0, 1, self.user,
+                )
+                self.dbi.session.add(document)
+                self.dbi.session.flush()
+                root = TraceabilityRootModel(
+                    api_id=api_model.id, work_item_type="document", work_item_id=document.id,
+                    work_item_version=None, order_index=0,
+                )
+                self.dbi.session.add(root)
+                self.dbi.session.commit()
+            api_model._scanner_root_id = root.id
 
             for index, snippet in enumerate(api["snippets"]):
                 logger.info(f"* Snippet {index}")

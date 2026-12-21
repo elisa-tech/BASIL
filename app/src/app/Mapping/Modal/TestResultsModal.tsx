@@ -290,7 +290,7 @@ export const TestResultsModal: React.FunctionComponent<TestResultsModalProps> = 
   }, [activeTabKey])
 
   const importExternalTestResult = (testResult) => {
-    const mapping_to = Constants._TC_ + Constants._M_ + parentType.replaceAll('-', '_')
+    const mapping_to = Constants.getMappingTableName(Constants._TC, parentType)
     const mapping_id = modalRelationData['relation_id']
     setMessageValue('')
 
@@ -359,7 +359,7 @@ export const TestResultsModal: React.FunctionComponent<TestResultsModalProps> = 
     if (api == null) {
       return
     }
-    const mapping_to = Constants._TC_ + Constants._M_ + parentType.replaceAll('-', '_')
+    const mapping_to = Constants.getMappingTableName(Constants._TC, parentType)
     let url = Constants.API_BASE_URL + Constants.API_TEST_RUNS_ENDPOINT
     url += '?user-id=' + auth.userId
     url += '&token=' + auth.token
@@ -420,7 +420,7 @@ export const TestResultsModal: React.FunctionComponent<TestResultsModalProps> = 
       }
     }
 
-    const mapping_to = Constants._TC_ + Constants._M_ + parentType.replaceAll('-', '_')
+    const mapping_to = Constants.getMappingTableName(Constants._TC, parentType)
     let url = Constants.API_BASE_URL + Constants.API_TEST_RUNS_EXTERNAL_ENDPOINT
     url += '?user-id=' + auth.userId
     url += '&params=' + params.join(';')
@@ -461,7 +461,7 @@ export const TestResultsModal: React.FunctionComponent<TestResultsModalProps> = 
   }
 
   const requestTestResult = (test_run) => {
-    const mapping_to = Constants._TC_ + Constants._M_ + parentType.replaceAll('-', '_')
+    const mapping_to = Constants.getMappingTableName(Constants._TC, parentType)
     const mapping_id = modalRelationData['relation_id']
     setMessageValue('')
     const tmpConf = test_run.config
@@ -512,7 +512,7 @@ export const TestResultsModal: React.FunctionComponent<TestResultsModalProps> = 
         return
       }
     }
-    const mapping_to = Constants._TC_ + Constants._M_ + parentType.replaceAll('-', '_')
+    const mapping_to = Constants.getMappingTableName(Constants._TC, parentType)
     const mapping_id = modalRelationData['relation_id']
     setMessageValue('')
     const tmpConf = test_run.config

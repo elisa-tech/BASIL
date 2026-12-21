@@ -26,5 +26,5 @@ export const parseMappingTableName = (parentTable: string): { workItemType: stri
   }
   const workItem = parentTable.slice(0, idx).replaceAll('_', '-')
   const parent = parentTable.slice(idx + marker.length).replaceAll('_', '-')
-  return { workItemType: workItem, parentType: parent }
+  return { workItemType: workItem, parentType: parent === 'root' ? 'api' : parent }
 }

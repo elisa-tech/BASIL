@@ -24,7 +24,6 @@ class ApiModel(Base):
     implementation_file: Mapped[Optional[str]] = mapped_column(String(), nullable=True)
     implementation_file_from_row: Mapped[Optional[int]] = mapped_column(Integer(), nullable=True)
     implementation_file_to_row: Mapped[Optional[int]] = mapped_column(Integer(), nullable=True)
-    raw_specification_url: Mapped[str] = mapped_column(String())
     tags: Mapped[Optional[str]] = mapped_column(String(), nullable=True)
     last_coverage: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -42,14 +41,13 @@ class ApiModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    def __init__(self, api, library, library_version, raw_specification_url,
+    def __init__(self, api, library, library_version,
                  category, checksum, implementation_file,
                  implementation_file_from_row, implementation_file_to_row, tags,
                  created_by):
         self.api = api
         self.library = library
         self.library_version = library_version
-        self.raw_specification_url = raw_specification_url
         self.category = category
         self.checksum = checksum
         self.implementation_file = implementation_file
@@ -79,7 +77,6 @@ class ApiModel(Base):
                f"api={self.api!r}, " \
                f"library={self.library!r}, " \
                f"library_version={self.library_version!r}, " \
-               f"raw_specification_url={self.raw_specification_url!r}, " \
                f"category={self.category!r}, " \
                f"checksum={self.checksum!r}, " \
                f"default_view={self.default_view!r}, " \
@@ -103,7 +100,6 @@ class ApiModel(Base):
                  "api": self.api,
                  "library": self.library,
                  "library_version": self.library_version,
-                 "raw_specification_url": self.raw_specification_url,
                  "category": self.category,
                  "checksum": self.checksum,
                  "default_view": self.default_view,
@@ -154,7 +150,21 @@ class ApiModel(Base):
         lib = _h.escape(str(self.library))
         api_name = _h.escape(str(self.api))
         lib_ver = _h.escape(str(self.library_version))
-        ref_url = _h.escape(str(self.raw_specification_url))
+        from sqlalchemy.orm import object_session
+        from db.models.traceability_root import TraceabilityRootModel
+        session = object_session(self)
+        roots = session.query(TraceabilityRootModel).filter_by(api_id=self.id).order_by(
+            TraceabilityRootModel.order_index, TraceabilityRootModel.id).all() if session else []
+        root_rows = []
+        for root in roots:
+            item = root.resolve_work_item(session) or {}
+            title = item.get("title", item.get("description", "Unavailable work item"))
+            revision = str(root.work_item_version) if root.work_item_version is not None else "latest"
+            root_rows.append(_h.escape(
+                f"Root {root.id}: {root.work_item_type} {root.work_item_id} / revision {revision}: "
+                f"{title} / {item.get('url', '')}"
+            ))
+        ref_url = "<br>".join(root_rows) if roots else "No traceability roots"
 
         html = f"<div id='api-{self.id}' style='margin-bottom:24px;'>"
         html += (
@@ -182,7 +192,7 @@ class ApiModel(Base):
             )
         html += (
             f"<tr><td style='padding:6px 10px;white-space:nowrap;width:1%;"
-            f"color:#6a6e73;font-weight:600;'>Reference document</td>"
+            f"color:#6a6e73;font-weight:600;'>Traceability roots</td>"
             f"<td style='padding:6px 10px;word-break:break-all;'>{ref_url}</td></tr>"
         )
         html += "</table>"
@@ -220,7 +230,6 @@ def receive_after_update(mapper, connection, target):
             api=target.api,
             library=target.library,
             library_version=target.library_version,
-            raw_specification_url=target.raw_specification_url,
             category=target.category,
             checksum=target.checksum,
             default_view=target.default_view,
@@ -248,7 +257,6 @@ def receive_after_insert(mapper, connection, target):
         api=target.api,
         library=target.library,
         library_version=target.library_version,
-        raw_specification_url=target.raw_specification_url,
         category=target.category,
         checksum=target.checksum,
         default_view=target.default_view,
@@ -290,7 +298,6 @@ class ApiHistoryModel(Base):
     implementation_file: Mapped[Optional[str]] = mapped_column(String(), nullable=True)
     implementation_file_from_row: Mapped[Optional[int]] = mapped_column(Integer(), nullable=True)
     implementation_file_to_row: Mapped[Optional[int]] = mapped_column(Integer(), nullable=True)
-    raw_specification_url: Mapped[str] = mapped_column(String())
     tags: Mapped[Optional[str]] = mapped_column(String(), nullable=True)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_by: Mapped["UserModel"] = relationship("UserModel",
@@ -308,7 +315,7 @@ class ApiHistoryModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    def __init__(self, id, api, library, library_version, raw_specification_url,
+    def __init__(self, id, api, library, library_version,
                  category, checksum, default_view, implementation_file,
                  implementation_file_from_row, implementation_file_to_row, tags,
                  created_by_id, edited_by_id, delete_permissions, edit_permissions,
@@ -317,7 +324,6 @@ class ApiHistoryModel(Base):
         self.api = api
         self.library = library
         self.library_version = library_version
-        self.raw_specification_url = raw_specification_url
         self.category = category
         self.checksum = checksum
         self.default_view = default_view
@@ -346,7 +352,6 @@ class ApiHistoryModel(Base):
                f"api={self.api!r}, " \
                f"library={self.library!r}, " \
                f"library_version={self.library_version!r}, " \
-               f"raw_specification_url={self.raw_specification_url!r}, " \
                f"category={self.category!r}, " \
                f"checksum={self.checksum!r}, " \
                f"default_view={self.default_view!r}, " \

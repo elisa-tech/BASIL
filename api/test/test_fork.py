@@ -1,7 +1,7 @@
+from component_fixtures import make_component_fixture
 import pytest
 from http import HTTPStatus
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from db.models.sw_requirement import SwRequirementModel
 from db.models.test_specification import TestSpecificationModel
 from db.models.test_case import TestCaseModel
@@ -62,7 +62,7 @@ def _get_user(client_db):
 
 def _create_api(client_db, utilities):
     user = _get_user(client_db)
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, 'stub.md',
         _UT_API_CATEGORY, utilities.generate_random_hex_string8(), 'stub.impl',
@@ -106,7 +106,7 @@ def sr_sr_mapping(client_db, ut_user_db, utilities):
         f'Child SR #{utilities.generate_random_hex_string8()}', 'Child SR', user
     )
     sr_sr = SwRequirementSwRequirementModel(
-        sw_requirement_mapping_api=api_sr,
+        sw_requirement_mapping_root=api_sr,
         sw_requirement_mapping_sw_requirement=None,
         sw_requirement=child_sr,
         coverage=50,
@@ -151,7 +151,7 @@ def doc_doc_mapping(client_db, ut_user_db, utilities):
         'file', 'relates-to', 'stub.md', 'section', 0, 0, user
     )
     doc_doc = DocumentDocumentModel(
-        document_mapping_api=api_doc,
+        document_mapping_root=api_doc,
         document_mapping_document=None,
         document=child_doc,
         section='nested section',
@@ -197,7 +197,7 @@ def sr_ts_mapping(client_db, ut_user_db, utilities):
         'test description', 'expected behavior', user
     )
     sr_ts = SwRequirementTestSpecificationModel(
-        sw_requirement_mapping_api=api_sr,
+        sw_requirement_mapping_root=api_sr,
         sw_requirement_mapping_sw_requirement=None,
         test_specification=ts,
         coverage=50,
@@ -241,7 +241,7 @@ def sr_tc_mapping(client_db, ut_user_db, utilities):
         f'TC #{utilities.generate_random_hex_string8()}', 'test case desc', user
     )
     sr_tc = SwRequirementTestCaseModel(
-        sw_requirement_mapping_api=api_sr,
+        sw_requirement_mapping_root=api_sr,
         sw_requirement_mapping_sw_requirement=None,
         test_case=tc,
         coverage=50,
@@ -270,7 +270,7 @@ def ts_tc_mapping_via_api(client_db, ut_user_db, utilities):
         f'TC #{utilities.generate_random_hex_string8()}', 'test case desc', user
     )
     ts_tc = TestSpecificationTestCaseModel(
-        test_specification_mapping_api=api_ts,
+        test_specification_mapping_root=api_ts,
         test_specification_mapping_sw_requirement=None,
         test_case=tc,
         coverage=50,
@@ -298,7 +298,7 @@ def ts_tc_mapping_via_sr(client_db, ut_user_db, utilities):
         'test description', 'expected behavior', user
     )
     sr_ts = SwRequirementTestSpecificationModel(
-        sw_requirement_mapping_api=api_sr,
+        sw_requirement_mapping_root=api_sr,
         sw_requirement_mapping_sw_requirement=None,
         test_specification=ts,
         coverage=50,
@@ -309,7 +309,7 @@ def ts_tc_mapping_via_sr(client_db, ut_user_db, utilities):
         f'TC #{utilities.generate_random_hex_string8()}', 'test case desc', user
     )
     ts_tc = TestSpecificationTestCaseModel(
-        test_specification_mapping_api=None,
+        test_specification_mapping_root=None,
         test_specification_mapping_sw_requirement=sr_ts,
         test_case=tc,
         coverage=50,

@@ -1,9 +1,9 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
 from http import HTTPStatus
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from conftest import UT_USER_EMAIL
 
 
@@ -36,11 +36,11 @@ def unmapped_api_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     client_db.session.add(ut_api)
     client_db.session.commit()
 

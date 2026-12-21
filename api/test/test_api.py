@@ -1,4 +1,3 @@
-import os
 from http import HTTPStatus
 from db.models.api import ApiModel
 
@@ -37,7 +36,7 @@ def test_api_post(client, user_authentication):
                'category': 'test_category',
                'library': 'test_library',
                'library-version': '1',
-               'raw-specification-url': os.path.realpath(__file__),
+
                'tags': 'tag1, tag2',
                'implementation-file': '',
                'implementation-file-from-row': 0,
@@ -74,7 +73,7 @@ def test_api_put(client, user_authentication):
            'checksum': '',
            'library': 'modified_library',
            'library-version': '2',
-           'raw-specification-url': 'modified_url',
+
            'tags': 'modified-tag',
            'implementation-file': 'modified-file',
            'implementation-file-from-row': '99',

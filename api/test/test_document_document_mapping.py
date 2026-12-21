@@ -1,9 +1,9 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
 from http import HTTPStatus
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from db.models.document import DocumentModel
 from db.models.api_document import ApiDocumentModel
 from db.models.document_document import DocumentDocumentModel
@@ -49,11 +49,11 @@ def _create_software_component(client_db, utilities):
     # create API
     user = client_db.session.query(UserModel).filter(UserModel.email == UT_USER_EMAIL).one()
 
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, 'stub.md',
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), 'stub.impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, 'stub.md',
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), 'stub.impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     client_db.session.add(ut_api)
     client_db.session.commit()
 
@@ -72,11 +72,11 @@ def restricted_api_db(client_db, ut_user_db, ut_reader_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_api.read_denials = f"[{ut_reader_user_db.id}]"
     client_db.session.add(ut_api)
     client_db.session.commit()
@@ -101,11 +101,11 @@ def mapped_api_doc_doc_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_document = get_document_model(
         client_db, utilities, url=raw_spec.name,
         section=_UT_API_SPEC_SECTION_WITH_MAPPING,
@@ -121,7 +121,7 @@ def mapped_api_doc_doc_db(client_db, ut_user_db, utilities):
     )
     ut_nested_document = get_document_model(client_db, utilities)
     ut_document_document_mapping = DocumentDocumentModel(
-        document_mapping_api=ut_api_document_mapping,
+        document_mapping_root=ut_api_document_mapping,
         document_mapping_document=None,
         document=ut_nested_document,
         section="Nested section",
@@ -160,11 +160,11 @@ def mapped_api_doc_doc_doc_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_document = get_document_model(client_db, utilities)
     ut_api_document_mapping = ApiDocumentModel(
         api=ut_api,
@@ -176,7 +176,7 @@ def mapped_api_doc_doc_doc_db(client_db, ut_user_db, utilities):
     )
     ut_nested_document = get_document_model(client_db, utilities)
     ut_document_document_mapping = DocumentDocumentModel(
-        document_mapping_api=ut_api_document_mapping,
+        document_mapping_root=ut_api_document_mapping,
         document_mapping_document=None,
         document=ut_nested_document,
         section="Nested section",
@@ -186,7 +186,7 @@ def mapped_api_doc_doc_doc_db(client_db, ut_user_db, utilities):
     )
     ut_nested_document_2 = get_document_model(client_db, utilities)
     ut_document_document_mapping_2 = DocumentDocumentModel(
-        document_mapping_api=None,
+        document_mapping_root=None,
         document_mapping_document=ut_document_document_mapping,
         document=ut_nested_document_2,
         section="Nested section 2",

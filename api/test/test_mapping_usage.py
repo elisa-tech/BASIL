@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """HTTP tests for GET /mapping/usage (MappingUsage)."""
 import os
 import tempfile
@@ -6,7 +7,6 @@ from http import HTTPStatus
 import pytest
 
 from conftest import UT_USER_EMAIL
-from db.models.api import ApiModel
 from db.models.api_document import ApiDocumentModel
 from db.models.api_justification import ApiJustificationModel
 from db.models.api_sw_requirement import ApiSwRequirementModel
@@ -48,7 +48,7 @@ def _create_api(client_db, utilities):
     raw_spec = tempfile.NamedTemporaryFile(mode="w", delete=False)
     raw_spec.write(_UT_RAW_SPEC)
     raw_spec.close()
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         f"{_UT_API_NAME}#{utilities.generate_random_hex_string8()}",
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

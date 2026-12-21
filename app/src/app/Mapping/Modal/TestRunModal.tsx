@@ -273,7 +273,7 @@ export const TestRunModal: React.FunctionComponent<TestRunModalProps> = ({
       return
     }
 
-    const mapping_to = Constants._TC_ + Constants._M_ + parentType.replaceAll('-', '_')
+    const mapping_to = Constants.getMappingTableName(Constants._TC, parentType)
     const mapping_id = modalRelationData['relation_id']
     setMessageValue('')
 

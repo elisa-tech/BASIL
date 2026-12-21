@@ -18,10 +18,10 @@ class SwRequirementTestCaseModel(Base):
     __tablename__ = "test_case_mapping_sw_requirement"
     extend_existing = True
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
-    sw_requirement_mapping_api: Mapped[Optional["ApiSwRequirementModel"]] = relationship(
-        "ApiSwRequirementModel", foreign_keys="SwRequirementTestCaseModel.sw_requirement_mapping_api_id")
-    sw_requirement_mapping_api_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("sw_requirement_mapping_api.id", ondelete="CASCADE"), nullable=True
+    sw_requirement_mapping_root: Mapped[Optional["ApiSwRequirementModel"]] = relationship(
+        "ApiSwRequirementModel", foreign_keys="SwRequirementTestCaseModel.sw_requirement_mapping_root_id")
+    sw_requirement_mapping_root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("sw_requirement_mapping_root.id", ondelete="CASCADE"), nullable=True
     )
     sw_requirement_mapping_sw_requirement: Mapped[Optional["SwRequirementSwRequirementModel"]] = relationship(
         "SwRequirementSwRequirementModel",
@@ -43,21 +43,21 @@ class SwRequirementTestCaseModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     def __init__(self,
-                 sw_requirement_mapping_api,
+                 sw_requirement_mapping_root,
                  sw_requirement_mapping_sw_requirement,
                  test_case,
                  coverage,
                  created_by):
-        if sw_requirement_mapping_api:
-            self.sw_requirement_mapping_api = sw_requirement_mapping_api
-            self.sw_requirement_mapping_api_id = sw_requirement_mapping_api.id
+        if sw_requirement_mapping_root:
+            self.sw_requirement_mapping_root = sw_requirement_mapping_root
+            self.sw_requirement_mapping_root_id = sw_requirement_mapping_root.id
             self.sw_requirement_mapping_sw_requirement = None
             self.sw_requirement_mapping_sw_requirement_id = None
         elif sw_requirement_mapping_sw_requirement:
             self.sw_requirement_mapping_sw_requirement = sw_requirement_mapping_sw_requirement
             self.sw_requirement_mapping_sw_requirement_id = sw_requirement_mapping_sw_requirement.id
-            self.sw_requirement_mapping_api = None
-            self.sw_requirement_mapping_api_id = None
+            self.sw_requirement_mapping_root = None
+            self.sw_requirement_mapping_root_id = None
         self.test_case = test_case
         self.test_case_id = test_case.id
         self.coverage = coverage
@@ -93,9 +93,9 @@ class SwRequirementTestCaseModel(Base):
 
         _dict['gap'] = _dict['coverage'] - _dict['covered']
 
-        if self.sw_requirement_mapping_api_id:
-            _dict['api'] = {'id': self.sw_requirement_mapping_api.api_id}
-            _dict['sw_requirement'] = {'id': self.sw_requirement_mapping_api.sw_requirement.id}
+        if self.sw_requirement_mapping_root_id:
+            _dict['api'] = {'id': self.sw_requirement_mapping_root.api_id}
+            _dict['sw_requirement'] = {'id': self.sw_requirement_mapping_root.sw_requirement.id}
         if self.sw_requirement_mapping_sw_requirement_id:
             _dict['direct_sw_requirement'] = {
                 'id': self.sw_requirement_mapping_sw_requirement.get_parent_sw_requirement().id}
@@ -141,16 +141,16 @@ class SwRequirementTestCaseModel(Base):
             ts_tc_mapping += [tmp]
         return ts_tc_mapping
 
-    def fork(self, new_sw_requirement_mapping_api, new_sw_requirement_mapping_sw_requirement, db_session):
+    def fork(self, new_sw_requirement_mapping_root, new_sw_requirement_mapping_sw_requirement, db_session):
         new_sw_requirement_test_case = SwRequirementTestCaseModel(
-            sw_requirement_mapping_api=None,
+            sw_requirement_mapping_root=None,
             sw_requirement_mapping_sw_requirement=None,
             test_case=self.test_case,
             coverage=self.coverage,
             created_by=self.created_by
         )
-        if new_sw_requirement_mapping_api is not None:
-            new_sw_requirement_test_case.sw_requirement_mapping_api_id = new_sw_requirement_mapping_api.id
+        if new_sw_requirement_mapping_root is not None:
+            new_sw_requirement_test_case.sw_requirement_mapping_root_id = new_sw_requirement_mapping_root.id
         elif new_sw_requirement_mapping_sw_requirement is not None:
             new_sw_requirement_test_case.sw_requirement_mapping_sw_requirement_id = (
                 new_sw_requirement_mapping_sw_requirement.id
@@ -172,7 +172,7 @@ def receive_after_update(mapper, connection, target):
     if version > -1:
         insert_query = insert(SwRequirementTestCaseHistoryModel).values(
             id=target.id,
-            sw_requirement_mapping_api_id=target.sw_requirement_mapping_api_id,
+            sw_requirement_mapping_root_id=target.sw_requirement_mapping_root_id,
             sw_requirement_mapping_sw_requirement_id=target.sw_requirement_mapping_sw_requirement_id,
             test_case_id=target.test_case_id,
             coverage=target.coverage,
@@ -187,7 +187,7 @@ def receive_after_update(mapper, connection, target):
 def receive_after_insert(mapper, connection, target):
     insert_query = insert(SwRequirementTestCaseHistoryModel).values(
         id=target.id,
-        sw_requirement_mapping_api_id=target.sw_requirement_mapping_api_id,
+        sw_requirement_mapping_root_id=target.sw_requirement_mapping_root_id,
         sw_requirement_mapping_sw_requirement_id=target.sw_requirement_mapping_sw_requirement_id,
         test_case_id=target.test_case_id,
         coverage=target.coverage,
@@ -210,7 +210,7 @@ class SwRequirementTestCaseHistoryModel(Base):
     extend_existing = True
     row_id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     id: Mapped[int] = mapped_column(Integer())
-    sw_requirement_mapping_api_id: Mapped[Optional[int]] = mapped_column(Integer())
+    sw_requirement_mapping_root_id: Mapped[Optional[int]] = mapped_column(Integer())
     sw_requirement_mapping_sw_requirement_id: Mapped[Optional[int]] = mapped_column(Integer())
     test_case_id: Mapped[int] = mapped_column(Integer())
     coverage: Mapped[int] = mapped_column(Integer())
@@ -223,10 +223,10 @@ class SwRequirementTestCaseHistoryModel(Base):
     version: Mapped[int] = mapped_column(Integer())
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
-    def __init__(self, id, sw_requirement_mapping_api_id, sw_requirement_mapping_sw_requirement_id,
+    def __init__(self, id, sw_requirement_mapping_root_id, sw_requirement_mapping_sw_requirement_id,
                  test_case_id, coverage, created_by_id, edited_by_id, version):
         self.id = id
-        self.sw_requirement_mapping_api_id = sw_requirement_mapping_api_id
+        self.sw_requirement_mapping_root_id = sw_requirement_mapping_root_id
         self.sw_requirement_mapping_sw_requirement_id = sw_requirement_mapping_sw_requirement_id
         self.test_case_id = test_case_id
         self.coverage = coverage

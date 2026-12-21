@@ -146,7 +146,6 @@ const APIListingPageSection: React.FunctionComponent<APIListingPageSectionProps>
     api: '',
     library: '',
     library_version: '',
-    raw_specification_url: '',
     category: '',
     tags: '',
     implementation_file_from_row: '',

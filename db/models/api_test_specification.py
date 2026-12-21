@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from db.models.api import ApiModel
 from db.models.db_base import Base
 from db.models.test_specification import TestSpecificationModel, TestSpecificationHistoryModel
@@ -14,10 +15,12 @@ ats_fkey = "ApiTestSpecificationModel.test_specification_id"
 
 
 class ApiTestSpecificationModel(Base):
-    __tablename__ = "test_specification_mapping_api"
+    __tablename__ = "test_specification_mapping_root"
     extend_existing = True
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     api_id: Mapped[int] = mapped_column(ForeignKey("apis.id", ondelete="CASCADE"))
+    root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("traceability_roots.id", ondelete="CASCADE"), nullable=True)
     api: Mapped["ApiModel"] = relationship("ApiModel", foreign_keys="ApiTestSpecificationModel.api_id")
     test_specification_id: Mapped[int] = mapped_column(ForeignKey("test_specifications.id", ondelete="CASCADE"))
     test_specification: Mapped["TestSpecificationModel"] = relationship("TestSpecificationModel",
@@ -34,9 +37,10 @@ class ApiTestSpecificationModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
-    def __init__(self, api, test_specification, section, offset, coverage, created_by):
+    def __init__(self, api, test_specification, section, offset, coverage, created_by, root_id=None):
         self.api = api
         self.api_id = api.id
+        self.root_id = root_id
         self.test_specification = test_specification
         self.test_specification_id = test_specification.id
         self.section = section
@@ -64,7 +68,7 @@ class ApiTestSpecificationModel(Base):
         from test_specification_test_case import TestSpecificationTestCaseModel
         ts_tc_mapping = []
         ts_tcs = db_session.query(TestSpecificationTestCaseModel).filter(
-            TestSpecificationTestCaseModel.test_specification_mapping_api_id == self.id).all()
+            TestSpecificationTestCaseModel.test_specification_mapping_root_id == self.id).all()
 
         for i in range(len(ts_tcs)):
             tmp = ts_tcs[i].as_dict(db_session=db_session)
@@ -94,6 +98,7 @@ class ApiTestSpecificationModel(Base):
     def as_dict(self, full_data=False, db_session=None):
         _dict = {'test_specification': self.test_specification.as_dict(full_data=full_data, db_session=db_session),
                  'relation_id': self.id,
+                 'root_id': self.root_id,
                  'section': self.section,
                  'offset': self.offset,
                  'coverage': self.coverage,
@@ -122,7 +127,7 @@ class ApiTestSpecificationModel(Base):
 
         # Test Cases
         tc_query = db_session.query(TestSpecificationTestCaseModel).filter(
-            TestSpecificationTestCaseModel.test_specification_mapping_api_id == self.id
+            TestSpecificationTestCaseModel.test_specification_mapping_root_id == self.id
         )
         tcs = tc_query.all()
         if len(tcs) > 0:
@@ -134,7 +139,7 @@ class ApiTestSpecificationModel(Base):
         waterfall_coverage = min(max(0, waterfall_coverage), 100)
         return waterfall_coverage
 
-    def fork(self, new_api, db_session):
+    def fork(self, new_api, db_session, root_id=None):
         from db.models.test_specification_test_case import TestSpecificationTestCaseModel
 
         new_api_test_specification = ApiTestSpecificationModel(
@@ -143,11 +148,12 @@ class ApiTestSpecificationModel(Base):
             section=self.section,
             offset=self.offset,
             coverage=self.coverage,
-            created_by=self.created_by
+            created_by=self.created_by,
+            root_id=root_id,
         )
 
         tstcs = db_session.query(TestSpecificationTestCaseModel).filter(
-            TestSpecificationTestCaseModel.test_specification_mapping_api_id == self.id
+            TestSpecificationTestCaseModel.test_specification_mapping_root_id == self.id
         ).all()
         for tstc in tstcs:
             tstc.fork(
@@ -174,6 +180,7 @@ def receive_after_update(mapper, connection, target):
         insert_query = insert(ApiTestSpecificationHistoryModel).values(
             id=target.id,
             api_id=target.api_id,
+            root_id=target.root_id,
             test_specification_id=target.test_specification_id,
             section=target.section,
             offset=target.offset,
@@ -190,6 +197,7 @@ def receive_after_insert(mapper, connection, target):
     insert_query = insert(ApiTestSpecificationHistoryModel).values(
         id=target.id,
         api_id=target.api_id,
+        root_id=target.root_id,
         test_specification_id=target.test_specification_id,
         section=target.section,
         offset=target.offset,
@@ -209,11 +217,13 @@ def receive_before_delete(mapper, connection, target):
 
 
 class ApiTestSpecificationHistoryModel(Base):
-    __tablename__ = 'test_specification_mapping_api_history'
+    __tablename__ = 'test_specification_mapping_root_history'
     extend_existing = True
     row_id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     id: Mapped[int] = mapped_column(Integer())
     api_id: Mapped[int] = mapped_column(Integer())
+    root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("traceability_roots.id", ondelete="CASCADE"), nullable=True)
     test_specification_id: Mapped[int] = mapped_column(Integer())
     section: Mapped[str] = mapped_column(String())
     offset: Mapped[str] = mapped_column(String())

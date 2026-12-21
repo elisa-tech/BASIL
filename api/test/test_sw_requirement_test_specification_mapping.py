@@ -1,9 +1,9 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
 from http import HTTPStatus
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from db.models.sw_requirement import SwRequirementModel
 from db.models.api_sw_requirement import ApiSwRequirementModel
 from db.models.sw_requirement_sw_requirement import SwRequirementSwRequirementModel
@@ -62,7 +62,7 @@ def _create_software_component(client_db, utilities):
     # create API
     user = client_db.session.query(UserModel).filter(UserModel.email == UT_USER_EMAIL).one()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -93,7 +93,7 @@ def restricted_api_db(client_db, ut_user_db, ut_reader_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -130,7 +130,7 @@ def mapped_api_sr_ts_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -184,7 +184,7 @@ def mapped_api_sr_sr_ts_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """HTTP tests for TestCaseLocalFileImplementation (/test-cases/local-file-implementation)."""
 import os
 import pytest
@@ -75,7 +76,7 @@ def _write_spec_tempfile(spec_content: str) -> str:
 
 
 def _make_api_model(raw_spec_path: str, user, utilities) -> ApiModel:
-    return ApiModel(
+    return make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -190,7 +191,7 @@ def mapped_api_sr_tc_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -240,7 +241,7 @@ def mapped_api_sr_sr_tc_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -302,7 +303,7 @@ def mapped_api_sr_sr_ts_tc_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

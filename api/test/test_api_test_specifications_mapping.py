@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
@@ -89,7 +90,7 @@ def _test_specification_body_for_put(test_spec_dict):
 
 def _create_software_component(client_db, utilities):
     user = client_db.session.query(UserModel).filter(UserModel.email == UT_USER_EMAIL).one()
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -117,7 +118,7 @@ def restricted_api_db(client_db, ut_user_db, ut_reader_user_db, utilities):
     raw_spec.write(_UT_API_RAW_RESTRICTED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -150,7 +151,7 @@ def unmapped_api_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_UNMAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -182,7 +183,7 @@ def mapped_api_db(client_db, ut_user_db, utilities):
     raw_spec.write(_UT_API_RAW_MAPPED_SPEC)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

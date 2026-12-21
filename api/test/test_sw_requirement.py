@@ -1,10 +1,10 @@
+from component_fixtures import make_component_fixture
 import pytest
 from http import HTTPStatus
 
 from db.models.user import UserModel
 from db.models.sw_requirement import SwRequirementModel
 from db.models.api_sw_requirement import ApiSwRequirementModel
-from db.models.api import ApiModel
 
 from conftest import (
     UT_USER_EMAIL,
@@ -59,7 +59,7 @@ def used_sw_requirement_db(client_db, ut_user_db, utilities):
         f'Description #{utilities.generate_random_hex_string8()}',
         user,
     )
-    api = ApiModel(
+    api = make_component_fixture(
         f'ut_api_{utilities.generate_random_hex_string8()}',
         'ut_lib', 'v1', 'stub.md', 'ut_cat',
         utilities.generate_random_hex_string8(),

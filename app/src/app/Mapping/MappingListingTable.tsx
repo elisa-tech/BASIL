@@ -42,6 +42,7 @@ import { CreatedByLabel } from '@app/Common/Label/CreatedByLabel'
 
 export interface MappingListingTableProps {
   api
+  safetyAssertionWorkItems
   mappingData
   unmappingData
   setDocModalInfo
@@ -76,6 +77,7 @@ export interface MappingListingTableProps {
 
 const MappingListingTable: React.FunctionComponent<MappingListingTableProps> = ({
   api,
+  safetyAssertionWorkItems = [],
   mappingData = [],
   unmappingData = [],
   setDocModalInfo,
@@ -108,6 +110,13 @@ const MappingListingTable: React.FunctionComponent<MappingListingTableProps> = (
   setModalNotificationInfo
 }: MappingListingTableProps) => {
   const auth = useAuth()
+
+  const hasSafetyAssertion = (workItemType: string, workItemId: number) => {
+    const normalizedType = workItemType.replace(/_/g, '-')
+    return safetyAssertionWorkItems.some(
+      (item: any) => item.work_item_type.replace(/_/g, '-') === normalizedType && Number(item.work_item_id) === Number(workItemId)
+    )
+  }
 
   const getWorkItemDescription = (_work_item_type) => {
     const work_item_types = [Constants._A, Constants._J, Constants._D, Constants._SR, Constants._TS, Constants._TC]
@@ -319,6 +328,7 @@ const MappingListingTable: React.FunctionComponent<MappingListingTableProps> = (
                   <FlexItem>
                     <TextContent>
                       <Text component={TextVariants.h2}>Test Case {test_case[Constants._TC_]['id']}</Text>
+                      {hasSafetyAssertion('test-case', test_case[Constants._TC_]['id']) && <Label color='orange'>Safety assertion</Label>}
                     </TextContent>
                   </FlexItem>
                   <FlexItem>
@@ -426,6 +436,9 @@ const MappingListingTable: React.FunctionComponent<MappingListingTableProps> = (
                   <FlexItem>
                     <TextContent>
                       <Text component={TextVariants.h2}>Test Specification {test_spec[Constants._TS_]['id']}</Text>
+                      {hasSafetyAssertion('test-specification', test_spec[Constants._TS_]['id']) && (
+                        <Label color='orange'>Safety assertion</Label>
+                      )}
                     </TextContent>
                   </FlexItem>
                   <FlexItem>
@@ -538,6 +551,9 @@ const MappingListingTable: React.FunctionComponent<MappingListingTableProps> = (
                   <FlexItem>
                     <TextContent>
                       <Text component={TextVariants.h2}>Software Requirement {mappedItem[Constants._SR_]['id']}</Text>
+                      {hasSafetyAssertion('sw-requirement', mappedItem[Constants._SR_]['id']) && (
+                        <Label color='orange'>Safety assertion</Label>
+                      )}
                     </TextContent>
                   </FlexItem>
                   <FlexItem>
@@ -638,6 +654,9 @@ const MappingListingTable: React.FunctionComponent<MappingListingTableProps> = (
                   <FlexItem>
                     <TextContent>
                       <Text component={TextVariants.h2}>Justification {mappedItem[Constants._J]['id']}</Text>
+                      {hasSafetyAssertion('justification', mappedItem[Constants._J]['id']) && (
+                        <Label color='orange'>Safety assertion</Label>
+                      )}
                     </TextContent>
                   </FlexItem>
                   <FlexItem>
@@ -724,6 +743,7 @@ const MappingListingTable: React.FunctionComponent<MappingListingTableProps> = (
                   <FlexItem>
                     <TextContent>
                       <Text component={TextVariants.h2}>Document {mappedItem[Constants._D]['id']}</Text>
+                      {hasSafetyAssertion('document', mappedItem[Constants._D]['id']) && <Label color='orange'>Safety assertion</Label>}
                     </TextContent>
                   </FlexItem>
                   <FlexItem>

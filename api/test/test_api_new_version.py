@@ -1,5 +1,4 @@
 """HTTP tests for ApiNewVersion (POST /apis/new-version)."""
-import os
 from http import HTTPStatus
 
 import pytest
@@ -28,7 +27,7 @@ def _create_api_via_http(client, auth, utilities, library="test_lib_new_version"
         "category": "test_category_nv",
         "library": library,
         "library-version": library_version,
-        "raw-specification-url": os.path.realpath(__file__),
+
         "tags": "nv_tag",
         "implementation-file": "",
         "implementation-file-from-row": 0,
@@ -68,7 +67,6 @@ def test_api_new_version_post_created(client, user_authentication, utilities):
     assert body["library_version"] == "2.0.0"
     assert body["api"] == src["api"]
     assert body["library"] == src["library"]
-    assert body["raw_specification_url"] == src["raw_specification_url"]
     assert body["category"] == src["category"]
     assert body["tags"] == src["tags"]
     assert body["id"] != src_id

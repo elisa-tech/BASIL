@@ -47,7 +47,6 @@ export const APIDeleteModal: React.FunctionComponent<APIDeleteModalProps> = ({
       library: api.library,
       'library-version': api.library_version,
       category: api.category,
-      'raw-specification-url': api.raw_specification_url,
       'implementation-file': api.implementation_file,
       'implementation-file-from-row': api.implementation_file_from_row,
       'implementation-file-to-row': api.implementation_file_to_row,

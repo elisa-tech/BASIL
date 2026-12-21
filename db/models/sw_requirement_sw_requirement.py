@@ -16,14 +16,14 @@ class SwRequirementSwRequirementModel(Base):
     __tablename__ = "sw_requirement_mapping_sw_requirement"
     extend_existing = True
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
-    sw_requirement_mapping_api: Mapped[Optional["ApiSwRequirementModel"]] = relationship(
+    sw_requirement_mapping_root: Mapped[Optional["ApiSwRequirementModel"]] = relationship(
         "ApiSwRequirementModel",
         passive_deletes=True,
-        foreign_keys="SwRequirementSwRequirementModel.sw_requirement_mapping_api_id",
+        foreign_keys="SwRequirementSwRequirementModel.sw_requirement_mapping_root_id",
         overlaps="sw_requirement_mapping_sw_requirement",
     )
-    sw_requirement_mapping_api_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("sw_requirement_mapping_api.id", ondelete="CASCADE"), nullable=True
+    sw_requirement_mapping_root_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("sw_requirement_mapping_root.id", ondelete="CASCADE"), nullable=True
     )
     # Self-referential parent: use string remote_side. remote_side=[id] with Mapped columns can
     # mis-resolve and produce a wrong primaryjoin so cascade sees ApiSwRequirementModel here.
@@ -32,7 +32,7 @@ class SwRequirementSwRequirementModel(Base):
         passive_deletes=True,
         foreign_keys="SwRequirementSwRequirementModel.sw_requirement_mapping_sw_requirement_id",
         remote_side="SwRequirementSwRequirementModel.id",
-        overlaps="sw_requirement_mapping_api",
+        overlaps="sw_requirement_mapping_root",
     )
     sw_requirement_mapping_sw_requirement_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("sw_requirement_mapping_sw_requirement.id", ondelete="CASCADE"), nullable=True
@@ -52,23 +52,23 @@ class SwRequirementSwRequirementModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     def __init__(self,
-                 sw_requirement_mapping_api,
+                 sw_requirement_mapping_root,
                  sw_requirement_mapping_sw_requirement,
                  sw_requirement,
                  coverage,
                  created_by):
         # Exactly one parent link (API mapping vs nested SR–SR). Clear the other side so SQLAlchemy
         # does not sync a transient ApiSwRequirementModel onto the self-referential relationship.
-        if sw_requirement_mapping_api:
-            self.sw_requirement_mapping_api = sw_requirement_mapping_api
-            self.sw_requirement_mapping_api_id = sw_requirement_mapping_api.id
+        if sw_requirement_mapping_root:
+            self.sw_requirement_mapping_root = sw_requirement_mapping_root
+            self.sw_requirement_mapping_root_id = sw_requirement_mapping_root.id
             self.sw_requirement_mapping_sw_requirement = None
             self.sw_requirement_mapping_sw_requirement_id = None
         elif sw_requirement_mapping_sw_requirement:
             self.sw_requirement_mapping_sw_requirement = sw_requirement_mapping_sw_requirement
             self.sw_requirement_mapping_sw_requirement_id = sw_requirement_mapping_sw_requirement.id
-            self.sw_requirement_mapping_api = None
-            self.sw_requirement_mapping_api_id = None
+            self.sw_requirement_mapping_root = None
+            self.sw_requirement_mapping_root_id = None
         self.sw_requirement = sw_requirement
         self.sw_requirement_id = sw_requirement.id
         self.coverage = coverage
@@ -87,8 +87,8 @@ class SwRequirementSwRequirementModel(Base):
         return tmp
 
     def get_parent_sw_requirement(self):
-        if self.sw_requirement_mapping_api_id:
-            return self.sw_requirement_mapping_api.sw_requirement
+        if self.sw_requirement_mapping_root_id:
+            return self.sw_requirement_mapping_root.sw_requirement
         if self.sw_requirement_mapping_sw_requirement_id:
             return self.sw_requirement_mapping_sw_requirement.sw_requirement
         return None
@@ -104,7 +104,7 @@ class SwRequirementSwRequirementModel(Base):
 
     def as_dict(self, full_data=False, db_session=None):
         _dict = {'relation_id': self.id,
-                 'sw_requirement_mapping_api_id': self.sw_requirement_mapping_api_id,
+                 'sw_requirement_mapping_root_id': self.sw_requirement_mapping_root_id,
                  'sw_requirement_mapping_sw_requirement_id': self.sw_requirement_mapping_sw_requirement_id,
                  'coverage': self.coverage,
                  'covered': self.get_waterfall_coverage(db_session),
@@ -113,9 +113,9 @@ class SwRequirementSwRequirementModel(Base):
 
         _dict['gap'] = min(max(0, _dict['coverage'] - _dict['covered']), 100)
 
-        if self.sw_requirement_mapping_api_id:
-            _dict['api'] = {'id': self.sw_requirement_mapping_api.api_id}
-            _dict['direct_sw_requirement'] = {'id': self.sw_requirement_mapping_api.sw_requirement.id}
+        if self.sw_requirement_mapping_root_id:
+            _dict['api'] = {'id': self.sw_requirement_mapping_root.api_id}
+            _dict['direct_sw_requirement'] = {'id': self.sw_requirement_mapping_root.sw_requirement.id}
         elif self.sw_requirement_mapping_sw_requirement_id:
             _dict['indirect_sw_requirement'] = {
                 'id': self.sw_requirement_mapping_sw_requirement.get_parent_sw_requirement().id}
@@ -184,23 +184,23 @@ class SwRequirementSwRequirementModel(Base):
         waterfall_coverage = min(max(0, waterfall_coverage), 100)
         return waterfall_coverage
 
-    def fork(self, new_sw_requirement_mapping_api, new_sw_requirement_mapping_sw_requirement, db_session):
+    def fork(self, new_sw_requirement_mapping_root, new_sw_requirement_mapping_sw_requirement, db_session):
         from db.models.sw_requirement_test_specification import SwRequirementTestSpecificationModel
         from db.models.sw_requirement_test_case import SwRequirementTestCaseModel
 
         # Set only FK columns for parent links, not ORM relationships. Assigning
-        # sw_requirement_mapping_api=<ApiSwRequirementModel> can confuse cascade on the
+        # sw_requirement_mapping_root=<ApiSwRequirementModel> can confuse cascade on the
         # self-referential sw_requirement_mapping_sw_requirement relationship (SQLAlchemy
         # AssertionError mixing ApiSwRequirementModel into that attribute).
         new_sw_requirement_sw_requirement = SwRequirementSwRequirementModel(
-            sw_requirement_mapping_api=None,
+            sw_requirement_mapping_root=None,
             sw_requirement_mapping_sw_requirement=None,
             sw_requirement=self.sw_requirement,
             coverage=self.coverage,
             created_by=self.created_by
         )
-        if new_sw_requirement_mapping_api is not None:
-            new_sw_requirement_sw_requirement.sw_requirement_mapping_api_id = new_sw_requirement_mapping_api.id
+        if new_sw_requirement_mapping_root is not None:
+            new_sw_requirement_sw_requirement.sw_requirement_mapping_root_id = new_sw_requirement_mapping_root.id
         elif new_sw_requirement_mapping_sw_requirement is not None:
             new_sw_requirement_sw_requirement.sw_requirement_mapping_sw_requirement_id = (
                 new_sw_requirement_mapping_sw_requirement.id
@@ -212,7 +212,7 @@ class SwRequirementSwRequirementModel(Base):
         ).all()
         for srsr in srsrs:
             srsr.fork(
-                new_sw_requirement_mapping_api=None,
+                new_sw_requirement_mapping_root=None,
                 new_sw_requirement_mapping_sw_requirement=new_sw_requirement_sw_requirement,
                 db_session=db_session
             )
@@ -222,7 +222,7 @@ class SwRequirementSwRequirementModel(Base):
         ).all()
         for srtss in srtss:
             srtss.fork(
-                new_sw_requirement_mapping_api=None,
+                new_sw_requirement_mapping_root=None,
                 new_sw_requirement_mapping_sw_requirement=new_sw_requirement_sw_requirement,
                 db_session=db_session
             )
@@ -232,7 +232,7 @@ class SwRequirementSwRequirementModel(Base):
         ).all()
         for srtc in srtcs:
             srtc.fork(
-                new_sw_requirement_mapping_api=None,
+                new_sw_requirement_mapping_root=None,
                 new_sw_requirement_mapping_sw_requirement=new_sw_requirement_sw_requirement,
                 db_session=db_session
             )
@@ -252,7 +252,7 @@ def receive_after_update(mapper, connection, target):
     if version > -1:
         insert_query = insert(SwRequirementSwRequirementHistoryModel).values(
             id=target.id,
-            sw_requirement_mapping_api_id=target.sw_requirement_mapping_api_id,
+            sw_requirement_mapping_root_id=target.sw_requirement_mapping_root_id,
             sw_requirement_mapping_sw_requirement_id=target.sw_requirement_mapping_sw_requirement_id,
             sw_requirement_id=target.sw_requirement_id,
             coverage=target.coverage,
@@ -267,7 +267,7 @@ def receive_after_update(mapper, connection, target):
 def receive_after_insert(mapper, connection, target):
     insert_query = insert(SwRequirementSwRequirementHistoryModel).values(
         id=target.id,
-        sw_requirement_mapping_api_id=target.sw_requirement_mapping_api_id,
+        sw_requirement_mapping_root_id=target.sw_requirement_mapping_root_id,
         sw_requirement_mapping_sw_requirement_id=target.sw_requirement_mapping_sw_requirement_id,
         sw_requirement_id=target.sw_requirement_id,
         coverage=target.coverage,
@@ -293,7 +293,7 @@ class SwRequirementSwRequirementHistoryModel(Base):
     extend_existing = True
     row_id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     id: Mapped[int] = mapped_column(Integer())
-    sw_requirement_mapping_api_id: Mapped[Optional[int]] = mapped_column(Integer())
+    sw_requirement_mapping_root_id: Mapped[Optional[int]] = mapped_column(Integer())
     sw_requirement_mapping_sw_requirement_id: Mapped[Optional[int]] = mapped_column(Integer())
     sw_requirement_id: Mapped[int] = mapped_column(Integer())
     coverage: Mapped[int] = mapped_column(Integer())
@@ -308,7 +308,7 @@ class SwRequirementSwRequirementHistoryModel(Base):
 
     def __init__(self,
                  id,
-                 sw_requirement_mapping_api_id,
+                 sw_requirement_mapping_root_id,
                  sw_requirement_mapping_sw_requirement_id,
                  sw_requirement_id,
                  coverage,
@@ -316,7 +316,7 @@ class SwRequirementSwRequirementHistoryModel(Base):
                  edited_by_id,
                  version):
         self.id = id
-        self.sw_requirement_mapping_api_id = sw_requirement_mapping_api_id
+        self.sw_requirement_mapping_root_id = sw_requirement_mapping_root_id
         self.sw_requirement_mapping_sw_requirement_id = sw_requirement_mapping_sw_requirement_id
         self.sw_requirement_id = sw_requirement_id
         self.coverage = coverage

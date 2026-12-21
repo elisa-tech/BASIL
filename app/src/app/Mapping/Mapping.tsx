@@ -13,10 +13,15 @@ const Mapping: React.FunctionComponent = () => {
   const [mappingViewSelectValue, setMappingViewSelectValue] = React.useState('')
   const [mappingViewSelectValueOld, setMappingViewSelectValueOld] = React.useState('')
   const [num, setNum] = React.useState(0)
+  const mappingRequestGeneration = React.useRef(0)
+  const rootsRequestGeneration = React.useRef(0)
   const [apiData, setApiData] = React.useState(null)
-  const [mappingData, setMappingData] = React.useState([])
-  const [unmappingData, setUnmappingData] = React.useState([])
+  const [mappingData, setMappingData] = React.useState<any[]>([])
+  const [unmappingData, setUnmappingData] = React.useState<any[]>([])
   const [dynamicViewData, setDynamicViewData] = React.useState(null)
+  const [traceabilityRoots, setTraceabilityRoots] = React.useState<any[]>([])
+  const [selectedRootId, setSelectedRootId] = React.useState<string>('')
+  const [safetyAssertionWorkItems, setSafetyAssertionWorkItems] = React.useState<any[]>([])
   const [totalCoverage, setTotalCoverage] = React.useState(-1)
   const { api_id } = useParams<{ api_id: string }>()
 
@@ -39,33 +44,87 @@ const Mapping: React.FunctionComponent = () => {
         return
       }
     }
-    let url
-    url = Constants.API_BASE_URL + Constants.buildMappingApiResourcePath(mappingViewSelectValue)
+    const generation = ++mappingRequestGeneration.current
+    let url = Constants.API_BASE_URL + '/mapping/root/dynamic-view'
     url += '?api-id=' + api_id
+    if (selectedRootId) url += '&root-id=' + selectedRootId
 
+    let rootUrl = Constants.API_BASE_URL + '/mapping/root/specifications?api-id=' + api_id
+    rootUrl += '&mapping-view=' + encodeURIComponent(mappingViewSelectValue)
     if (auth.isLogged()) {
       url += '&user-id=' + auth.userId + '&token=' + auth.token
+      rootUrl += '&user-id=' + auth.userId + '&token=' + auth.token
     }
 
     setNum(num + 1)
 
-    fetch(url)
+    let usageUrl = Constants.API_BASE_URL + '/safety-assertions/usage?api-id=' + api_id
+    if (auth.isLogged()) {
+      usageUrl += '&user-id=' + auth.userId + '&token=' + auth.token
+    }
+    fetch(usageUrl)
       .then((res) => res.json())
       .then((data) => {
-        if (mappingViewSelectValue === Constants._DV) {
+        if (generation === mappingRequestGeneration.current) setSafetyAssertionWorkItems(Array.isArray(data) ? data : [])
+      })
+      .catch((err) => console.log(err.message))
+
+    if (mappingViewSelectValue === Constants._DV) {
+      fetch(url)
+        .then((res) => res.json())
+        .then((data) => {
+          if (generation !== mappingRequestGeneration.current) return
           setDynamicViewData(data)
           setMappingData([])
           setUnmappingData([])
-        } else {
-          setDynamicViewData(null)
-          setMappingData(data['mapped'])
-          setUnmappingData(data['unmapped'])
-        }
+          setTotalCoverage(data.total_coverage ?? 0)
+          updateLastCoverage(data.total_coverage ?? 0)
+        })
+        .catch((err) => console.log(err.message))
+      return
+    }
+
+    fetch(rootUrl)
+      .then((res) => res.json())
+      .then((data) => {
+        if (generation !== mappingRequestGeneration.current) return
+        const sections = selectedRootId ? data.sections?.[selectedRootId] || [] : Object.values(data.sections || {}).flat()
+        const unmapped = selectedRootId ? data.unmapped?.[selectedRootId] || [] : Object.values(data.unmapped || {}).flat()
+        setDynamicViewData(null)
+        setMappingData(sections)
+        setUnmappingData(unmapped)
+        setTotalCoverage(data.total_coverage ?? 0)
+        updateLastCoverage(data.total_coverage ?? 0)
       })
       .catch((err) => {
         console.log(err.message)
       })
   }
+
+  const refreshRoots = () => {
+    if (!Constants.isValidId(api_id)) return
+    const generation = ++rootsRequestGeneration.current
+    let url = Constants.API_BASE_URL + '/mapping/roots?api-id=' + api_id
+    if (auth.isLogged()) {
+      url += '&user-id=' + auth.userId + '&token=' + auth.token
+    }
+    fetch(url)
+      .then((res) => res.json())
+      .then((data) => {
+        if (generation !== rootsRequestGeneration.current) return
+        const nextRoots = Array.isArray(data) ? data : []
+        setTraceabilityRoots(nextRoots)
+        if (!nextRoots.some((root) => String(root.id) === selectedRootId)) {
+          setSelectedRootId(nextRoots.length ? String(nextRoots[0].id) : '')
+        }
+      })
+      .catch((err) => console.log(err.message))
+  }
+
+  React.useEffect(() => {
+    refreshRoots()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api_id])
 
   React.useEffect(() => {
     const loadApiData = () => {
@@ -103,6 +162,14 @@ const Mapping: React.FunctionComponent = () => {
   }, [mappingViewSelectValue])
 
   React.useEffect(() => {
+    if (mappingViewSelectValue) {
+      loadMappingData(Constants.force_reload)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRootId])
+
+  React.useEffect(() => {
+    if (traceabilityRoots.length > 0) return
     if (mappingData == null) {
       return
     }
@@ -184,6 +251,11 @@ const Mapping: React.FunctionComponent = () => {
           setMappingViewSelectValueOld={setMappingViewSelectValueOld}
           totalCoverage={totalCoverage}
           api={apiData}
+          traceabilityRoots={traceabilityRoots}
+          safetyAssertionWorkItems={safetyAssertionWorkItems}
+          selectedRootId={selectedRootId}
+          setSelectedRootId={setSelectedRootId}
+          refreshRoots={refreshRoots}
           setModalNotificationShowState={setModalNotificationShowState}
           setModalNotificationTitle={setModalNotificationTitle}
           setModalNotificationMessage={setModalNotificationMessage}

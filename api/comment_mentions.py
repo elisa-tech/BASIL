@@ -161,8 +161,8 @@ def mapping_belongs_to_api(dbi_session, parent_table: str, parent_id: int, api: 
                 .filter(SwRequirementSwRequirementModel.id == parent_id)
                 .one()
             )
-            if row.sw_requirement_mapping_api_id:
-                return row.sw_requirement_mapping_api.api_id == api.id
+            if row.sw_requirement_mapping_root_id:
+                return row.sw_requirement_mapping_root.api_id == api.id
             return False
         if parent_table == SwRequirementTestSpecificationModel.__tablename__:
             row = (
@@ -170,12 +170,12 @@ def mapping_belongs_to_api(dbi_session, parent_table: str, parent_id: int, api: 
                 .filter(SwRequirementTestSpecificationModel.id == parent_id)
                 .one()
             )
-            if row.sw_requirement_mapping_api_id:
-                return row.sw_requirement_mapping_api.api_id == api.id
+            if row.sw_requirement_mapping_root_id:
+                return row.sw_requirement_mapping_root.api_id == api.id
             if row.sw_requirement_mapping_sw_requirement_id:
                 parent = row.sw_requirement_mapping_sw_requirement
-                if parent.sw_requirement_mapping_api_id:
-                    return parent.sw_requirement_mapping_api.api_id == api.id
+                if parent.sw_requirement_mapping_root_id:
+                    return parent.sw_requirement_mapping_root.api_id == api.id
             return False
         if parent_table == SwRequirementTestCaseModel.__tablename__:
             row = (
@@ -183,12 +183,12 @@ def mapping_belongs_to_api(dbi_session, parent_table: str, parent_id: int, api: 
                 .filter(SwRequirementTestCaseModel.id == parent_id)
                 .one()
             )
-            if row.sw_requirement_mapping_api_id:
-                return row.sw_requirement_mapping_api.api_id == api.id
+            if row.sw_requirement_mapping_root_id:
+                return row.sw_requirement_mapping_root.api_id == api.id
             if row.sw_requirement_mapping_sw_requirement_id:
                 parent = row.sw_requirement_mapping_sw_requirement
-                if parent.sw_requirement_mapping_api_id:
-                    return parent.sw_requirement_mapping_api.api_id == api.id
+                if parent.sw_requirement_mapping_root_id:
+                    return parent.sw_requirement_mapping_root.api_id == api.id
             return False
         if parent_table == TestSpecificationTestCaseModel.__tablename__:
             row = (
@@ -196,25 +196,25 @@ def mapping_belongs_to_api(dbi_session, parent_table: str, parent_id: int, api: 
                 .filter(TestSpecificationTestCaseModel.id == parent_id)
                 .one()
             )
-            if row.test_specification_mapping_api_id:
-                return row.test_specification_mapping_api.api_id == api.id
+            if row.test_specification_mapping_root_id:
+                return row.test_specification_mapping_root.api_id == api.id
             if row.test_specification_mapping_sw_requirement_id:
                 ts_parent = row.test_specification_mapping_sw_requirement
-                if ts_parent.sw_requirement_mapping_api_id:
-                    return ts_parent.sw_requirement_mapping_api.api_id == api.id
+                if ts_parent.sw_requirement_mapping_root_id:
+                    return ts_parent.sw_requirement_mapping_root.api_id == api.id
                 if ts_parent.sw_requirement_mapping_sw_requirement_id:
                     sr_parent = ts_parent.sw_requirement_mapping_sw_requirement
-                    if sr_parent.sw_requirement_mapping_api_id:
-                        return sr_parent.sw_requirement_mapping_api.api_id == api.id
+                    if sr_parent.sw_requirement_mapping_root_id:
+                        return sr_parent.sw_requirement_mapping_root.api_id == api.id
             return False
         if parent_table == DocumentDocumentModel.__tablename__:
             row = dbi_session.query(DocumentDocumentModel).filter(DocumentDocumentModel.id == parent_id).one()
-            if row.document_mapping_api_id:
-                return row.document_mapping_api.api_id == api.id
+            if row.document_mapping_root_id:
+                return row.document_mapping_root.api_id == api.id
             if row.document_mapping_document_id:
                 parent = row.document_mapping_document
-                if parent.document_mapping_api_id:
-                    return parent.document_mapping_api.api_id == api.id
+                if parent.document_mapping_root_id:
+                    return parent.document_mapping_root.api_id == api.id
             return False
     except NoResultFound:
         return False

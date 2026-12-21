@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
@@ -52,7 +53,7 @@ def _create_api_with_spec(client_db, utilities, raw_spec_content):
     raw_spec.write(raw_spec_content)
     raw_spec.close()
 
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -94,7 +95,7 @@ def restricted_api_db(client_db, ut_user_db, ut_reader_user_db, utilities):
 def api_missing_spec_db(client_db, ut_user_db, utilities):
     """Create an Api whose raw_specification_url points to a nonexistent file."""
     user = client_db.session.query(UserModel).filter(UserModel.email == UT_USER_EMAIL).one()
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         _UT_API_NAME + "#" + utilities.generate_random_hex_string8(),
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,
@@ -253,14 +254,15 @@ def test_get_nonexistent_api(client_db, client, user_authentication):
 
 
 def test_get_missing_specification_file(client, user_authentication, api_missing_spec_db):
-    """GET when the raw specification file does not exist returns NOT_FOUND."""
+    """An unavailable root is reported without hiding the other roots."""
     get_query = {
         "user-id": user_authentication.json["id"],
         "token": user_authentication.json["token"],
         "api-id": api_missing_spec_db.id,
     }
     response = client.get(_DYNAMIC_VIEW_URL, query_string=get_query)
-    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.status_code == HTTPStatus.OK
+    assert response.json["roots"][0]["text_load_status"] == "unavailable"
 
 
 # --- GET: response structure ---

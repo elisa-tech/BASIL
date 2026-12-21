@@ -37,6 +37,7 @@ export interface TestCaseFormProps {
   parentData
   parentRelatedToType
   parentType
+  rootId?: string
 }
 
 export const TestCaseForm: React.FunctionComponent<TestCaseFormProps> = ({
@@ -54,7 +55,8 @@ export const TestCaseForm: React.FunctionComponent<TestCaseFormProps> = ({
   modalSection,
   parentData,
   parentRelatedToType,
-  parentType
+  parentType,
+  rootId
 }: TestCaseFormProps) => {
   const auth = useAuth()
 
@@ -277,6 +279,7 @@ export const TestCaseForm: React.FunctionComponent<TestCaseFormProps> = ({
       token: auth.token
     }
 
+    if (rootId) data['root-id'] = rootId
     if (modalIndirect == true || formVerb == 'PUT') {
       data['relation-id'] = parentData.relation_id
       data['relation-to'] = parentRelatedToType

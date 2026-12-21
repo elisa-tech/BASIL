@@ -38,7 +38,6 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
     api: '',
     library: '',
     library_version: '',
-    raw_specification_url: '',
     category: '',
     default_view: '',
     tags: '',
@@ -53,10 +52,6 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
   setModalFormSubmitState
 }: APIFormProps) => {
   const auth = useAuth()
-  const [referenceSource, setReferenceSource] = React.useState<string>('url')
-  const [referenceFileName, setReferenceFileName] = React.useState<string>('')
-  const [referenceUrl, setReferenceUrl] = React.useState(formData.raw_specification_url)
-  const [validatedReferenceValue, setValidatedReferenceValue] = React.useState<Constants.validate>('error')
 
   const [implementationSource, setImplementationSource] = React.useState<string>('url')
   const [implementationFileName, setImplementationFileName] = React.useState<string>('')
@@ -135,22 +130,6 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
     }
   }, [libraryVersionValue])
 
-  React.useEffect(() => {
-    if (referenceSource == 'url') {
-      if (referenceUrl.trim() === '') {
-        setValidatedReferenceValue('error')
-      } else {
-        setValidatedReferenceValue('success')
-      }
-    } else {
-      if (referenceFileName.trim() === '') {
-        setValidatedReferenceValue('error')
-      } else {
-        setValidatedReferenceValue('success')
-      }
-    }
-  }, [referenceUrl, referenceFileName])
-
   const validateImplementationFileRow = (val: unknown): Constants.validate => {
     const s = String(val ?? '').trim()
     if (s === '' || /^\d+$/.test(s)) return 'success'
@@ -166,13 +145,13 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
   }, [implementationFileToRowValue])
 
   React.useEffect(() => {
-    if (referenceSource == 'user-files' || implementationSource == 'user-files') {
+    if (implementationSource == 'user-files') {
       if (userFiles.length == 0) {
         Constants.loadUserFiles(auth, setUserFiles, '', '', true)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [referenceSource, implementationSource])
+  }, [implementationSource])
 
   React.useEffect(() => {
     if (statusValue == 'submitted') {
@@ -200,10 +179,6 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
     setLibraryVersionValue(value)
   }
 
-  const handleReferenceUrlChange = (_event, value: string) => {
-    setReferenceUrl(value)
-  }
-
   const handleImplementationUrlChange = (_event, value: string) => {
     setImplementationUrl(value)
   }
@@ -224,21 +199,15 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
     setTagsValue(value)
   }
 
-  const handleReferenceFileNameChange = (_event, value: string) => {
-    setReferenceFileName(value)
-  }
-
   const handleImplementationFileNameChange = (_event, value: string) => {
     setImplementationFileName(value)
   }
 
   const resetForm = () => {
-    setReferenceSource('url')
     setImplementationSource('url')
     setApiValue(formData.api)
     setLibraryValue(formData.library)
     setLibraryVersionValue(formAction == 'fork' ? '' : formData.library_version)
-    setReferenceUrl(formData.raw_specification_url)
     setCategoryValue(formData.category)
     setDefaultViewValue(formData.default_view)
     setTagsValue(formData.tags)
@@ -283,11 +252,6 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
       setMessageValue('Software Component Library Version is mandatory.')
       resetSubmitStatus()
       return
-    } else if (validatedReferenceValue != 'success') {
-      //console.log("validatedReferenceValue: " + validatedReferenceValue)
-      setMessageValue('Software Component Specification Url/Path is mandatory.')
-      resetSubmitStatus()
-      return
     } else if (validatedImplementationFileFromRowValue != 'success') {
       //console.log("validatedImplementationFileFromRowValue: " + validatedImplementationFileFromRowValue)
       setMessageValue('Wrong value for Implementation File From Row.')
@@ -311,7 +275,6 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
       'implementation-file': implementationSource == 'url' ? implementationUrl : implementationFileName,
       'implementation-file-from-row': implementationFileFromRowValue != '' ? implementationFileFromRowValue : null,
       'implementation-file-to-row': implementationFileToRowValue != '' ? implementationFileToRowValue : null,
-      'raw-specification-url': referenceSource == 'url' ? referenceUrl : referenceFileName,
       'user-id': auth.userId,
       token: auth.token
     }
@@ -359,12 +322,6 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
   }
 
   const handleSwComponentLibraryVersionKeyUp = (event) => {
-    if (event.key === 'Enter') {
-      document.getElementById('input-api-' + formAction + '-raw-specification-url-' + formData.id)?.focus()
-    }
-  }
-
-  const handleSwComponentUrlKeyUp = (event) => {
     if (event.key === 'Enter') {
       document.getElementById('input-api-' + formAction + '-category-' + formData.id)?.focus()
     }
@@ -454,47 +411,7 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
           </FormHelperText>
         )}
       </FormGroup>
-      <FormGroup
-        label='Specification Url/Path (plain text format):'
-        isRequired
-        fieldId={`input-api-${formAction}-raw-specification-url-${formData.id}`}
-        labelIcon={
-          referenceSource == 'url' ? (
-            <Button id={`btn-api-${formAction}-spec-from-user-files`} variant='link' onClick={() => setReferenceSource('user-files')}>
-              From user files
-            </Button>
-          ) : (
-            <Button id={`btn-api-${formAction}-spec-from-url`} variant='link' onClick={() => setReferenceSource('url')}>
-              From url
-            </Button>
-          )
-        }
-      >
-        {referenceSource == 'url' ? (
-          <TextInput
-            isRequired
-            id={`input-api-${formAction}-raw-specification-url-${formData.id}`}
-            value={referenceUrl || ''}
-            onChange={(_ev, value) => handleReferenceUrlChange(_ev, value)}
-            onKeyUp={handleSwComponentUrlKeyUp}
-          />
-        ) : (
-          <UserFileSelect
-            id={`select-api-${formAction}-raw-specification-path-${formData.id}`}
-            value={referenceFileName}
-            userFiles={userFiles}
-            onChange={handleReferenceFileNameChange}
-            ariaLabel='Software specification from user file'
-          />
-        )}
-        {validatedReferenceValue !== 'success' && (
-          <FormHelperText>
-            <HelperText>
-              <HelperTextItem variant='error'>{validatedReferenceValue === 'error' ? 'This field is mandatory' : ''}</HelperTextItem>
-            </HelperText>
-          </FormHelperText>
-        )}
-      </FormGroup>
+      <p>Configure traceability roots from the component mapping page after saving.</p>
       <FormGroup label='Category:' fieldId={`input-api-${formAction}-category-${formData.id}`}>
         <TextInput
           isRequired

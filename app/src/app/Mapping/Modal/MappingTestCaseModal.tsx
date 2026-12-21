@@ -24,6 +24,7 @@ export interface MappingTestCaseModalProps {
   setModalShowState
   setModalOffset
   setModalSection
+  rootId?: string
 }
 
 export const MappingTestCaseModal: React.FunctionComponent<MappingTestCaseModalProps> = ({
@@ -43,7 +44,8 @@ export const MappingTestCaseModal: React.FunctionComponent<MappingTestCaseModalP
   modalDescription = '',
   api,
   setModalOffset,
-  setModalSection
+  setModalSection,
+  rootId
 }: MappingTestCaseModalProps) => {
   const [isModalOpen, setIsModalOpen] = React.useState(false)
   const [testCases, setTestCases] = React.useState([])
@@ -142,6 +144,7 @@ export const MappingTestCaseModal: React.FunctionComponent<MappingTestCaseModalP
             <TabContentBody hasPadding>
               <TestCaseForm
                 api={api}
+                rootId={rootId}
                 formAction={modalAction}
                 formData={modalFormData}
                 formVerb={modalVerb}
@@ -170,6 +173,7 @@ export const MappingTestCaseModal: React.FunctionComponent<MappingTestCaseModalP
                 modalSection={modalSection}
                 setModalOffset={setModalOffset}
                 setModalSection={setModalSection}
+                rootId={rootId}
               />
             </TabContentBody>
           </TabContent>

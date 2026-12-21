@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 import os
 import sys
 import tempfile
@@ -9,7 +10,6 @@ from sqlalchemy.exc import DataError
 sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 from testrun import TestRunner, sanitize_db_text
-from db.models.api import ApiModel
 from db.models.test_run import TestRunModel
 from db.models.test_run_config import TestRunConfigModel
 from db.models.user import UserModel
@@ -25,7 +25,7 @@ def _make_api(client_db, utilities, user):
     raw_spec = tempfile.NamedTemporaryFile(mode="w", delete=False)
     raw_spec.write("BASIL UT: spec for testrun publish sanitization.")
     raw_spec.close()
-    api = ApiModel(
+    api = make_component_fixture(
         f"ut_testrun_publish_{utilities.generate_random_hex_string8()}",
         "ut_lib",
         "v1",

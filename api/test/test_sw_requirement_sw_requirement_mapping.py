@@ -1,9 +1,9 @@
+from component_fixtures import make_component_fixture
 import os
 import pytest
 import tempfile
 from http import HTTPStatus
 from db.models.user import UserModel
-from db.models.api import ApiModel
 from db.models.sw_requirement import SwRequirementModel
 from db.models.api_sw_requirement import ApiSwRequirementModel
 from db.models.sw_requirement_sw_requirement import SwRequirementSwRequirementModel
@@ -39,11 +39,11 @@ def _create_software_component(client_db, utilities):
     # create API
     user = client_db.session.query(UserModel).filter(UserModel.email == UT_USER_EMAIL).one()
 
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, 'stub.md',
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), 'stub.impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, 'stub.md',
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), 'stub.impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     client_db.session.add(ut_api)
     client_db.session.commit()
 
@@ -62,11 +62,11 @@ def restricted_api_db(client_db, ut_user_db, ut_reader_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_api.read_denials = f"[{ut_reader_user_db.id}]"
     client_db.session.add(ut_api)
     client_db.session.commit()
@@ -91,11 +91,11 @@ def mapped_api_sr_sr_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_sw_requirement = get_sw_requirement_model(client_db, utilities)
     ut_api_requirement_mapping = ApiSwRequirementModel(ut_api, ut_sw_requirement, _UT_API_SPEC_SECTION_WITH_MAPPING,
                                                        _UT_API_RAW_MAPPED_SPEC.find(_UT_API_SPEC_SECTION_WITH_MAPPING),
@@ -135,11 +135,11 @@ def mapped_api_sr_sr_sr_db(client_db, ut_user_db, utilities):
     raw_spec.close()
 
     # create API
-    ut_api = ApiModel(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
-                      _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
-                      _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
-                      _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
-                      _UT_API_TAGS, user)
+    ut_api = make_component_fixture(_UT_API_NAME + '#' + utilities.generate_random_hex_string8(),
+                                    _UT_API_LIBRARY, _UT_API_LIBRARY_VERSION, raw_spec.name,
+                                    _UT_API_CATEGORY, utilities.generate_random_hex_string8(), raw_spec.name + 'impl',
+                                    _UT_API_IMPLEMENTATION_FILE_FROM_ROW, _UT_API_IMPLEMENTATION_FILE_TO_ROW,
+                                    _UT_API_TAGS, user)
     ut_sw_requirement = get_sw_requirement_model(client_db, utilities)
     ut_api_requirement_mapping = ApiSwRequirementModel(ut_api, ut_sw_requirement, _UT_API_SPEC_SECTION_WITH_MAPPING,
                                                        _UT_API_RAW_MAPPED_SPEC.find(_UT_API_SPEC_SECTION_WITH_MAPPING),

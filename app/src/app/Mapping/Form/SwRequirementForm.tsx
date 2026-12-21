@@ -36,6 +36,7 @@ export interface SwRequirementFormProps {
   parentData
   parentRelatedToType
   parentType
+  rootId?: string
 }
 
 export const SwRequirementForm: React.FunctionComponent<SwRequirementFormProps> = ({
@@ -53,7 +54,8 @@ export const SwRequirementForm: React.FunctionComponent<SwRequirementFormProps> 
   modalSection,
   parentData,
   parentRelatedToType,
-  parentType
+  parentType,
+  rootId
 }: SwRequirementFormProps) => {
   const auth = useAuth()
 
@@ -197,6 +199,7 @@ export const SwRequirementForm: React.FunctionComponent<SwRequirementFormProps> 
       token: auth.token
     }
 
+    if (rootId) data['root-id'] = rootId
     if (modalIndirect == true) {
       data['relation-id'] = parentData.relation_id
       data['relation-to'] = parentRelatedToType

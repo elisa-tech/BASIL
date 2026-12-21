@@ -36,6 +36,7 @@ export interface DocumentFormProps {
   parentData
   parentRelatedToType
   parentType
+  rootId?: string
 }
 
 export const DocumentForm: React.FunctionComponent<DocumentFormProps> = ({
@@ -53,7 +54,8 @@ export const DocumentForm: React.FunctionComponent<DocumentFormProps> = ({
   modalSection,
   parentData,
   parentRelatedToType,
-  parentType
+  parentType,
+  rootId
 }: DocumentFormProps) => {
   const auth = useAuth()
   const [userFiles, setUserFiles] = React.useState([])
@@ -310,6 +312,7 @@ export const DocumentForm: React.FunctionComponent<DocumentFormProps> = ({
       token: auth.token
     }
 
+    if (rootId) data['root-id'] = rootId
     if (modalIndirect == true) {
       data['relation-id'] = parentData.relation_id
       data['relation-to'] = parentRelatedToType

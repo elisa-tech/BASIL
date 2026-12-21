@@ -1,3 +1,4 @@
+from component_fixtures import make_component_fixture
 """HTTP tests for UserApis (GET /user/apis)."""
 import os
 import tempfile
@@ -21,7 +22,6 @@ _UT_API_TAGS = "ut_user_apis_tags"
 _UT_API_RAW_SPEC = "BASIL UT: user apis."
 
 _FIELDS_REMOVED_FROM_RESPONSE = [
-    "raw_specification_url",
     "category",
     "checksum",
     "default_view",
@@ -45,7 +45,7 @@ def _create_api(client_db, utilities, owner_email=UT_USER_EMAIL, suffix=None):
     raw_spec.write(_UT_API_RAW_SPEC)
     raw_spec.close()
     api_name = _UT_API_NAME + "#" + (suffix or utilities.generate_random_hex_string8())
-    ut_api = ApiModel(
+    ut_api = make_component_fixture(
         api_name,
         _UT_API_LIBRARY,
         _UT_API_LIBRARY_VERSION,

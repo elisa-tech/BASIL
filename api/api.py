@@ -25,6 +25,9 @@ from db.models.sw_requirement import SwRequirementHistoryModel, SwRequirementMod
 from db.models.ssh_key import SshKeyModel
 from db.models.notification import NotificationModel
 from db.models.justification import JustificationHistoryModel, JustificationModel
+from db.models.safety_assertion import SafetyAssertionHistoryModel, SafetyAssertionModel, SafetyAssertionWorkItemModel
+from db.models.traceability_root import TraceabilityRootModel
+from db.models.traceability_snippet import TraceabilitySnippetModel
 from db.models.document import DocumentHistoryModel, DocumentModel
 from db.models.document_document import DocumentDocumentModel, DocumentDocumentHistoryModel
 from db.models.comment import CommentModel
@@ -59,6 +62,7 @@ from flask_cors import CORS
 from flask_restful import Api, Resource, reqparse
 from pyaml_env import parse_config
 from sqlalchemy import String, and_, cast, or_, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import NoResultFound
 from api_response import (
     CREATED_STATUS,
@@ -91,7 +95,6 @@ from api_utils import (
     combine_tmt_path,
     delete_user_avatar,
     document_to_html,
-    extend_unmapped_sections_for_auto_fix,
     get_api_specification,
     get_custom_actions,
     get_html_email_body_from_template,
@@ -296,12 +299,12 @@ def get_api_from_indirect_document_mapping(_mapping, _dbisession):
     - DocumentDocumentModel
     - TODO: DocumentTestCaseModel
     """
-    doc_mapping_api_id = get_direct_document_mapping_id(_mapping, _dbisession)
-    if not doc_mapping_api_id:
+    doc_mapping_root_id = get_direct_document_mapping_id(_mapping, _dbisession)
+    if not doc_mapping_root_id:
         return None
     try:
         api_mapping = _dbisession.query(ApiDocumentModel).filter(
-            ApiDocumentModel.id == doc_mapping_api_id).one()
+            ApiDocumentModel.id == doc_mapping_root_id).one()
         return api_mapping.api
     except NoResultFound:
         return None
@@ -317,12 +320,12 @@ def get_direct_document_mapping_id(_mapping, _dbisession):
     if isinstance(_mapping, DocumentDocumentModel):
         parent_model = DocumentDocumentModel
         parent_mapping_field_id = "document_mapping_document_id"
-        parent_mapping_api_field_id = "document_mapping_api_id"
+        parent_mapping_root_field_id = "document_mapping_root_id"
     else:
         logger.warning(f"Mapping is instance of {type(_mapping)}")
         return None
 
-    api_mapping_id = getattr(_mapping, parent_mapping_api_field_id)
+    api_mapping_id = getattr(_mapping, parent_mapping_root_field_id)
     parent_mapping_id = getattr(_mapping, parent_mapping_field_id)
 
     # Indirect mapping
@@ -348,12 +351,12 @@ def get_api_from_indirect_sw_requirement_mapping(_mapping, _dbisession):
     - SwRequirementTestCaseModel
     - SwRequirementTestSpecificationModel
     """
-    sr_mapping_api_id = get_direct_sw_requirement_mapping_id(_mapping, _dbisession)
-    if not sr_mapping_api_id:
+    sr_mapping_root_id = get_direct_sw_requirement_mapping_id(_mapping, _dbisession)
+    if not sr_mapping_root_id:
         return None
     try:
         api_mapping = _dbisession.query(ApiSwRequirementModel).filter(
-            ApiSwRequirementModel.id == sr_mapping_api_id).one()
+            ApiSwRequirementModel.id == sr_mapping_root_id).one()
         return api_mapping.api
     except NoResultFound:
         return None
@@ -373,10 +376,10 @@ def get_api_from_indirect_test_specification_mapping(_mapping, _dbisession):
         logger.warning(f"Mapping is instance of {type(_mapping)}")
         return None
 
-    if _mapping.test_specification_mapping_api_id:
+    if _mapping.test_specification_mapping_root_id:
         try:
             api_ts = _dbisession.query(ApiTestSpecificationModel).filter(
-                ApiTestSpecificationModel.id == _mapping.test_specification_mapping_api_id
+                ApiTestSpecificationModel.id == _mapping.test_specification_mapping_root_id
             ).one()
             return api_ts.api
         except NoResultFound:
@@ -405,12 +408,12 @@ def get_direct_sw_requirement_mapping_id(_mapping, _dbisession):
     ):
         parent_model = SwRequirementSwRequirementModel
         parent_mapping_field_id = "sw_requirement_mapping_sw_requirement_id"
-        parent_mapping_api_field_id = "sw_requirement_mapping_api_id"
+        parent_mapping_root_field_id = "sw_requirement_mapping_root_id"
     else:
         logger.warning(f"Mapping is instance of {type(_mapping)}")
         return None
 
-    api_mapping_id = getattr(_mapping, parent_mapping_api_field_id)
+    api_mapping_id = getattr(_mapping, parent_mapping_root_field_id)
     parent_mapping_id = getattr(_mapping, parent_mapping_field_id)
 
     # Indirect mapping
@@ -742,7 +745,7 @@ def split_section(_to_splits, _that_split, _work_item_type):
         if "indirect_sw_requirement" in _that_split.keys():
             _current_work_item["parent_mapping_type"] = "sw_requirement_mapping_sw_requirement"
         else:
-            _current_work_item["parent_mapping_type"] = "sw_requirement_mapping_api"
+            _current_work_item["parent_mapping_type"] = "sw_requirement_mapping_root"
 
     for _to_split in _to_splits:
         _to_split_range = range(_to_split["offset"], _to_split["offset"] + len(_to_split["section"]))
@@ -761,6 +764,7 @@ def split_section(_to_splits, _that_split, _work_item_type):
                 _TSs: [],
                 _SRs: [],
                 _Ds: [],
+                "snippets": [],
             }
 
             for j in range(len(_to_split[_SRs])):
@@ -773,6 +777,8 @@ def split_section(_to_splits, _that_split, _work_item_type):
                 tmp_section[_Js].append(_to_split[_Js][j].copy())
             for j in range(len(_to_split[_Ds])):
                 tmp_section[_Ds].append(_to_split[_Ds][j].copy())
+            for snippet in _to_split.get("snippets", []):
+                tmp_section["snippets"].append(snippet.copy())
 
             sections.append(tmp_section)
 
@@ -806,6 +812,7 @@ def split_section(_to_splits, _that_split, _work_item_type):
                     _TSs: [],
                     _SRs: [],
                     _Ds: [],
+                    "snippets": [],
                 }
 
                 for j in range(len(_to_split[_SRs])):
@@ -818,6 +825,8 @@ def split_section(_to_splits, _that_split, _work_item_type):
                     tmp_section[_Js].append(_to_split[_Js][j].copy())
                 for j in range(len(_to_split[_Ds])):
                     tmp_section[_Ds].append(_to_split[_Ds][j].copy())
+                for snippet in _to_split.get("snippets", []):
+                    tmp_section["snippets"].append(snippet.copy())
 
                 sections.append(tmp_section)
 
@@ -833,7 +842,7 @@ def split_section(_to_splits, _that_split, _work_item_type):
     return sections
 
 
-def get_split_sections(_specification, _mapping, _work_item_types):
+def get_split_sections(_specification, _mapping, _work_item_types, _seed_snippets=None):
     """
     _mapping: list of x_y (e.g. ApiSwRequirement) with nested mapping
               each row has its own specification section information
@@ -854,8 +863,15 @@ def get_split_sections(_specification, _mapping, _work_item_types):
             _SRs: [],
             _Js: [],
             _Ds: [],
+            "snippets": [],
         }
     ]
+
+    for snippet in (_seed_snippets or []):
+        # Keep identity and revision metadata when adding persistent boundaries.
+        seed = dict(snippet)
+        seed.update({"coverage": 0, "covered": 0, "gap": 100})
+        mapped_sections = split_section(mapped_sections, seed, "snippet")
 
     for iWIT in range(len(_work_item_types)):
         _items_key = f"{_work_item_types[iWIT]}s"
@@ -899,6 +915,7 @@ def get_split_sections(_specification, _mapping, _work_item_types):
                         len(mapped_sections[iS][_TCs]),
                         len(mapped_sections[iS][_Js]),
                         len(mapped_sections[iS][_Ds]),
+                        len(mapped_sections[iS]["snippets"]),
                     ]
                 )
                 == 0
@@ -957,6 +974,11 @@ def get_query_string_args(args):
 
     permitted_keys = [
         "api-id",
+        "root-id",
+        "snippet-id",
+        "work-item-id",
+        "work-item-version",
+        "order-index",
         "artifact",
         "email",
         "filename",
@@ -993,6 +1015,7 @@ def get_query_string_args(args):
         "url",
         "user-id",
         "work_item_type",
+        "work-item-type",
         EXP_CONF_INCLUDE_JUSTIFICATIONS,
         EXP_CONF_INCLUDE_DOCUMENTS,
         EXP_CONF_INCLUDE_TEST_SPECIFICATIONS,
@@ -1047,7 +1070,7 @@ def get_sw_requirement_children(_dbi, _srm, config={}):
         if "indirect_sw_requirement" in tmp[_SRs][iSR].keys():
             tmp[_SRs][iSR]["parent_mapping_type"] = "sw_requirement_mapping_sw_requirement"
         else:
-            tmp[_SRs][iSR]["parent_mapping_type"] = "sw_requirement_mapping_api"
+            tmp[_SRs][iSR]["parent_mapping_type"] = "sw_requirement_mapping_root"
 
     # Indirect Test Specifications
     if include_test_specifications:
@@ -1087,7 +1110,7 @@ def get_sw_requirement_children(_dbi, _srm, config={}):
         )
         tmp[_TCs] = [
             get_dict_without_keys(
-                x.as_dict(db_session=_dbi.session), undesired_keys + ["api", "sw_requirement_mapping_api"]
+                x.as_dict(db_session=_dbi.session), undesired_keys + ["api", "sw_requirement_mapping_root"]
             )
             for x in ind_tc
         ]
@@ -1169,7 +1192,7 @@ def get_document_children(_dbi, _document_mapping):
         if "indirect_document" in tmp[_Ds][iD].keys():
             tmp[_Ds][iD]["parent_mapping_type"] = "document_mapping_document"
         else:
-            tmp[_Ds][iD]["parent_mapping_type"] = "document_mapping_api"
+            tmp[_Ds][iD]["parent_mapping_type"] = "document_mapping_root"
 
     # Recursive updating of nested Documents
     for iND in range(len(tmp[_Ds])):
@@ -1178,206 +1201,34 @@ def get_document_children(_dbi, _document_mapping):
     return tmp
 
 
-def get_api_sw_requirements_mapping_sections(dbi, api, config={}):
-
-    include_justifications = bool_from_string(config.get(EXP_CONF_INCLUDE_JUSTIFICATIONS, "true"))
-    include_documents = bool_from_string(config.get(EXP_CONF_INCLUDE_DOCUMENTS, "true"))
-
-    api_specification = get_api_specification(api.raw_specification_url)
-    if api_specification is None:
-        api_specification = (
-            "WARNING: Unable to load the Reference Document, "
-            "please check the url/path value in the Software Component properties "
-            "and that the file still exists in the expected location"
-        )
-
-    sr = (
-        dbi.session.query(ApiSwRequirementModel)
-        .filter(ApiSwRequirementModel.api_id == api.id)
-        .order_by(ApiSwRequirementModel.offset.asc())
-        .all()
-    )
-    sr_mapping = [x.as_dict(db_session=dbi.session) for x in sr]
-
-    documents_mapping = []
-    if include_documents:
-        documents = (
-            dbi.session.query(ApiDocumentModel)
-            .filter(ApiDocumentModel.api_id == api.id)
-            .order_by(ApiDocumentModel.offset.asc())
-            .all()
-        )
-        documents_mapping = [x.as_dict(db_session=dbi.session) for x in documents]
-
-    justifications_mapping = []
-    if include_justifications:
-        justifications = (
-            dbi.session.query(ApiJustificationModel)
-            .filter(ApiJustificationModel.api_id == api.id)
-            .order_by(ApiJustificationModel.offset.asc())
-            .all()
-        )
-        justifications_mapping = [x.as_dict(db_session=dbi.session) for x in justifications]
-
-    mapping = {_A: api.as_dict(), _SRs: sr_mapping, _Js: justifications_mapping, _Ds: documents_mapping}
-
-    for iType in [_SRs, _Js, _Ds]:
-        for iMapping in range(len(mapping[iType])):
-            current_offset = mapping[iType][iMapping]["offset"]
-            current_section = mapping[iType][iMapping]["section"]
-            mapping[iType][iMapping]["match"] = (
-                api_specification[current_offset: current_offset + len(current_section)] == current_section
-            )
-
-    mapped_sections = get_split_sections(api_specification, mapping, [_SR, _J, _D])
-    unmapped_sections = [x for x in mapping[_SRs] if not x["match"]]
-    unmapped_sections += [x for x in mapping[_Js] if not x["match"]]
-    unmapped_sections += [x for x in mapping[_Ds] if not x["match"]]
-
-    unmapped_sections = extend_unmapped_sections_for_auto_fix(unmapped_sections, api_specification)
-
-    for iMS in range(len(mapped_sections)):
-        for iD in range(len(mapped_sections[iMS][_Ds])):
-            document_children_data = get_document_children(dbi, mapped_sections[iMS][_Ds][iD])
-            mapped_sections[iMS][_Ds][iD] = document_children_data
-
-        for iSR in range(len(mapped_sections[iMS][_SRs])):
-            sw_requirement_children_data = get_sw_requirement_children(dbi, mapped_sections[iMS][_SRs][iSR], config)
-            mapped_sections[iMS][_SRs][iSR] = sw_requirement_children_data
-
-    ret = {"mapped": mapped_sections, "unmapped": unmapped_sections}
-
-    return ret
+def get_api_sw_requirements_mapping_sections(dbi, api, config=None):
+    matrix = root_view_matrix(dbi, api, view="sw_requirements")
+    return {
+        "mapped": [section for sections in matrix["sections"].values() for section in sections],
+        "unmapped": [item for items in matrix["unmapped"].values() for item in items],
+        "roots": matrix["roots"], "total_coverage": matrix["total_coverage"],
+    }
 
 
-def get_api_test_specifications_mapping_sections(dbi, api):
-    undesired_keys = ["section", "offset"]
-
-    api_specification = get_api_specification(api.raw_specification_url)
-    if api_specification is None:
-        return []
-
-    ts = (
-        dbi.session.query(ApiTestSpecificationModel)
-        .filter(ApiTestSpecificationModel.api_id == api.id)
-        .order_by(ApiTestSpecificationModel.offset.asc())
-        .all()
-    )
-    ts_mapping = [x.as_dict(db_session=dbi.session) for x in ts]
-
-    documents = (
-        dbi.session.query(ApiDocumentModel)
-        .filter(ApiDocumentModel.api_id == api.id)
-        .order_by(ApiDocumentModel.offset.asc())
-        .all()
-    )
-    documents_mapping = [x.as_dict(db_session=dbi.session) for x in documents]
-
-    justifications = (
-        dbi.session.query(ApiJustificationModel)
-        .filter(ApiJustificationModel.api_id == api.id)
-        .order_by(ApiJustificationModel.offset.asc())
-        .all()
-    )
-    justifications_mapping = [x.as_dict(db_session=dbi.session) for x in justifications]
-
-    mapping = {_A: api.as_dict(), _TSs: ts_mapping, _Js: justifications_mapping, _Ds: documents_mapping}
-
-    for iTS in range(len(mapping[_TSs])):
-        # Indirect Test Cases
-        curr_ats_id = mapping[_TSs][iTS]["relation_id"]
-
-        ind_tc = (
-            dbi.session.query(TestSpecificationTestCaseModel)
-            .filter(TestSpecificationTestCaseModel.test_specification_mapping_api_id == curr_ats_id)
-            .all()
-        )
-        mapping[_TSs][iTS][_TS][_TCs] = [
-            get_dict_without_keys(x.as_dict(db_session=dbi.session), undesired_keys + ["api"]) for x in ind_tc
-        ]
-
-    for iType in [_TSs, _Js, _Ds]:
-        for iMapping in range(len(mapping[iType])):
-            current_offset = mapping[iType][iMapping]["offset"]
-            current_section = mapping[iType][iMapping]["section"]
-            mapping[iType][iMapping]["match"] = (
-                api_specification[current_offset: current_offset + len(current_section)] == current_section
-            )
-
-    mapped_sections = get_split_sections(api_specification, mapping, [_TS, _J, _D])
-    unmapped_sections = [x for x in mapping[_TSs] if not x["match"]]
-    unmapped_sections += [x for x in mapping[_Js] if not x["match"]]
-    unmapped_sections += [x for x in mapping[_Ds] if not x["match"]]
-
-    unmapped_sections = extend_unmapped_sections_for_auto_fix(unmapped_sections, api_specification)
-
-    for iMS in range(len(mapped_sections)):
-        for iD in range(len(mapped_sections[iMS][_Ds])):
-            document_children_data = get_document_children(dbi, mapped_sections[iMS][_Ds][iD])
-            mapped_sections[iMS][_Ds][iD] = document_children_data
-
-    ret = {"mapped": mapped_sections, "unmapped": unmapped_sections}
-
-    return ret
+def get_api_test_specifications_mapping_sections(dbi, api, config=None):
+    matrix = root_view_matrix(dbi, api, view="test_specifications")
+    return {
+        "mapped": [section for sections in matrix["sections"].values() for section in sections],
+        "unmapped": [item for items in matrix["unmapped"].values() for item in items],
+        "roots": matrix["roots"], "total_coverage": matrix["total_coverage"],
+    }
 
 
-def get_api_test_cases_mapping_sections(dbi, api):
-    api_specification = get_api_specification(api.raw_specification_url)
-    if api_specification is None:
-        return []
-
-    tc = (
-        dbi.session.query(ApiTestCaseModel)
-        .filter(ApiTestCaseModel.api_id == api.id)
-        .order_by(ApiTestCaseModel.offset.asc())
-        .all()
-    )
-    tc_mapping = [x.as_dict(db_session=dbi.session) for x in tc]
-
-    documents = (
-        dbi.session.query(ApiDocumentModel)
-        .filter(ApiDocumentModel.api_id == api.id)
-        .order_by(ApiDocumentModel.offset.asc())
-        .all()
-    )
-    documents_mapping = [x.as_dict(db_session=dbi.session) for x in documents]
-
-    justifications = (
-        dbi.session.query(ApiJustificationModel)
-        .filter(ApiJustificationModel.api_id == api.id)
-        .order_by(ApiJustificationModel.offset.asc())
-        .all()
-    )
-    justifications_mapping = [x.as_dict(db_session=dbi.session) for x in justifications]
-
-    mapping = {_A: api.as_dict(), _TCs: tc_mapping, _Js: justifications_mapping, _Ds: documents_mapping}
-
-    for iType in [_TCs, _Js, _Ds]:
-        for iMapping in range(len(mapping[iType])):
-            current_offset = mapping[iType][iMapping]["offset"]
-            current_section = mapping[iType][iMapping]["section"]
-            mapping[iType][iMapping]["match"] = (
-                api_specification[current_offset: current_offset + len(current_section)] == current_section
-            )
-
-    mapped_sections = get_split_sections(api_specification, mapping, [_TC, _J, _D])
-    unmapped_sections = [x for x in mapping[_TCs] if not x["match"]]
-    unmapped_sections += [x for x in mapping[_Js] if not x["match"]]
-    unmapped_sections += [x for x in mapping[_Ds] if not x["match"]]
-
-    unmapped_sections = extend_unmapped_sections_for_auto_fix(unmapped_sections, api_specification)
-
-    for iMS in range(len(mapped_sections)):
-        for iD in range(len(mapped_sections[iMS][_Ds])):
-            document_children_data = get_document_children(dbi, mapped_sections[iMS][_Ds][iD])
-            mapped_sections[iMS][_Ds][iD] = document_children_data
-
-    ret = {"mapped": mapped_sections, "unmapped": unmapped_sections}
-
-    return ret
+def get_api_test_cases_mapping_sections(dbi, api, config=None):
+    matrix = root_view_matrix(dbi, api, view="test_cases")
+    return {
+        "mapped": [section for sections in matrix["sections"].values() for section in sections],
+        "unmapped": [item for items in matrix["unmapped"].values() for item in items],
+        "roots": matrix["roots"], "total_coverage": matrix["total_coverage"],
+    }
 
 
-def check_direct_work_items_against_another_spec_file(db_session, spec, api):
+def check_direct_work_items_against_another_spec_file(db_session, spec, api, root_id=None):
     ret = {
         "sw-requirements": {"ok": [], "ko": [], "warning": []},
         "test-specifications": {"ok": [], "ko": [], "warning": []},
@@ -1390,10 +1241,13 @@ def check_direct_work_items_against_another_spec_file(db_session, spec, api):
         return ret
 
     # ApiSwRequirement
-    api_srs = db_session.query(ApiSwRequirementModel).filter(ApiSwRequirementModel.api_id == api.id).all()
+    api_srs = db_session.query(ApiSwRequirementModel).filter(
+        ApiSwRequirementModel.api_id == api.id, ApiSwRequirementModel.root_id == root_id
+    ).all()
     for api_sr in api_srs:
-        if api_sr.section in spec:
-            if spec.index(api_sr.section) == api_sr.offset:
+        if api_sr.section and (spec[api_sr.offset:api_sr.offset + len(api_sr.section)] == api_sr.section
+                               or spec.count(api_sr.section) == 1):
+            if spec[api_sr.offset:api_sr.offset + len(api_sr.section)] == api_sr.section:
                 ret["sw-requirements"]["ok"].append({"id": api_sr.id, "title": api_sr.sw_requirement.title})
             else:
                 ret["sw-requirements"]["warning"].append(
@@ -1408,10 +1262,13 @@ def check_direct_work_items_against_another_spec_file(db_session, spec, api):
             ret["sw-requirements"]["ko"].append({"id": api_sr.id, "title": api_sr.sw_requirement.title})
 
     # ApiTestSpecification
-    api_tss = db_session.query(ApiTestSpecificationModel).filter(ApiTestSpecificationModel.api_id == api.id).all()
+    api_tss = db_session.query(ApiTestSpecificationModel).filter(
+        ApiTestSpecificationModel.api_id == api.id, ApiTestSpecificationModel.root_id == root_id
+    ).all()
     for api_ts in api_tss:
-        if api_ts.section in spec:
-            if spec.index(api_ts.section) == api_ts.offset:
+        if api_ts.section and (spec[api_ts.offset:api_ts.offset + len(api_ts.section)] == api_ts.section
+                               or spec.count(api_ts.section) == 1):
+            if spec[api_ts.offset:api_ts.offset + len(api_ts.section)] == api_ts.section:
                 ret["test-specifications"]["ok"].append({"id": api_ts.id, "title": api_ts.test_specification.title})
             else:
                 ret["test-specifications"]["warning"].append(
@@ -1426,10 +1283,13 @@ def check_direct_work_items_against_another_spec_file(db_session, spec, api):
             ret["test-specifications"]["ko"].append({"id": api_ts.id, "title": api_ts.test_specification.title})
 
     # ApiTestCase
-    api_tcs = db_session.query(ApiTestCaseModel).filter(ApiTestCaseModel.api_id == api.id).all()
+    api_tcs = db_session.query(ApiTestCaseModel).filter(
+        ApiTestCaseModel.api_id == api.id, ApiTestCaseModel.root_id == root_id
+    ).all()
     for api_tc in api_tcs:
-        if api_tc.section in spec:
-            if spec.index(api_tc.section) == api_tc.offset:
+        if api_tc.section and (spec[api_tc.offset:api_tc.offset + len(api_tc.section)] == api_tc.section
+                               or spec.count(api_tc.section) == 1):
+            if spec[api_tc.offset:api_tc.offset + len(api_tc.section)] == api_tc.section:
                 ret["test-cases"]["ok"].append({"id": api_tc.id, "title": api_tc.test_case.title})
             else:
                 ret["test-cases"]["warning"].append(
@@ -1444,10 +1304,13 @@ def check_direct_work_items_against_another_spec_file(db_session, spec, api):
             ret["test-cases"]["ko"].append({"id": api_tc.id, "title": api_tc.test_case.title})
 
     # ApiJustification
-    api_js = db_session.query(ApiJustificationModel).filter(ApiJustificationModel.api_id == api.id).all()
+    api_js = db_session.query(ApiJustificationModel).filter(
+        ApiJustificationModel.api_id == api.id, ApiJustificationModel.root_id == root_id
+    ).all()
     for api_j in api_js:
-        if api_j.section in spec:
-            if spec.index(api_j.section) == api_j.offset:
+        if api_j.section and (spec[api_j.offset:api_j.offset + len(api_j.section)] == api_j.section
+                              or spec.count(api_j.section) == 1):
+            if spec[api_j.offset:api_j.offset + len(api_j.section)] == api_j.section:
                 ret["justifications"]["ok"].append({"id": api_j.id, "title": api_j.justification.description})
             else:
                 ret["justifications"]["warning"].append(
@@ -1462,10 +1325,13 @@ def check_direct_work_items_against_another_spec_file(db_session, spec, api):
             ret["justifications"]["ko"].append({"id": api_j.id, "title": api_j.justification.description})
 
     # ApiDocument
-    api_docs = db_session.query(ApiDocumentModel).filter(ApiDocumentModel.api_id == api.id).all()
+    api_docs = db_session.query(ApiDocumentModel).filter(
+        ApiDocumentModel.api_id == api.id, ApiDocumentModel.root_id == root_id
+    ).all()
     for api_doc in api_docs:
-        if api_doc.section in spec:
-            if spec.index(api_doc.section) == api_doc.offset:
+        if api_doc.section and (spec[api_doc.offset:api_doc.offset + len(api_doc.section)] == api_doc.section
+                                or spec.count(api_doc.section) == 1):
+            if spec[api_doc.offset:api_doc.offset + len(api_doc.section)] == api_doc.section:
                 ret["documents"]["ok"].append({"id": api_doc.id, "title": api_doc.document.title})
             else:
                 ret["documents"]["warning"].append(
@@ -2347,6 +2213,12 @@ class HTMLApi(Resource):
         html += toc_html
 
         for i_mapped_section, mapped_section in enumerate(mapped_sections["mapped"]):
+            from html import escape
+            root = mapped_section.get("root") or {}
+            root_item = root.get("work_item") or {}
+            root_label = str(root_item.get("title", root_item.get("description", "")) or "")
+            html += f"<h2>Root {root.get('id', '')}: {escape(root_label)}</h2>"
+            html += f"<p>Revision: {escape(str(root.get('work_item_version') or 'latest'))}</p>"
             anchor = f"reference_document_snippet-{i_mapped_section+1}"
             html += f"<a name='{anchor}'></a>"
             html += f"<div id='{anchor}'>"
@@ -2386,7 +2258,7 @@ class HTMLApi(Resource):
                     test_cases=mapped_section[_TCs],
                     dbi=dbi,
                     test_run_config_ids=test_run_config_ids,
-                    mapping_to="test_case_mapping_api",
+                    mapping_to="test_case_mapping_root",
                     config=config
                 )
                 test_run_configs.extend(tc_test_run_configs)
@@ -2934,22 +2806,40 @@ class CheckSpecification(Resource):
             api_response.set_missing_fields(wrong_fields)
             return api_response.return_bad_request_missing_fields()
 
+        component_id = parse_int(request_data["id"])
+        if component_id is None or component_id < 1:
+            api_response.set_message("id must be a positive integer")
+            return api_response.return_bad_request()
         dbi = get_db()
 
-        query = dbi.session.query(ApiModel).filter(ApiModel.id == request_data["id"])
+        query = dbi.session.query(ApiModel).filter(ApiModel.id == component_id)
         apis = query.all()
 
         if len(apis) != 1:
             return api_response.return_not_found_sw_component()
 
         api = apis[0]
+        user = get_active_user_from_request(request_data, dbi.session)
+        if "r" not in get_api_user_permissions(api, user, dbi.session):
+            return api_response.return_forbidden_read()
 
-        if "url" in request_data.keys():
-            spec = get_api_specification(request_data["url"])
-        else:
-            spec = get_api_specification(api.raw_specification_url)
+        try:
+            root_id = traceability_integer(request_data.get("root-id"), 1)
+        except (TypeError, ValueError):
+            api_response.set_message("Select a document root using root-id")
+            return api_response.return_bad_request()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == root_id, TraceabilityRootModel.api_id == api.id,
+            TraceabilityRootModel.work_item_type == "document",
+        ).first()
+        if root is None:
+            return api_response.return_not_found()
+        item = root.resolve_work_item(dbi.session)
+        spec = get_api_specification(item.get("url", "")) if item else None
 
-        ret = check_direct_work_items_against_another_spec_file(dbi.session, spec, api)
+        if spec is None:
+            return api_response.return_not_found()
+        ret = check_direct_work_items_against_another_spec_file(dbi.session, spec, api, root_id)
         api_response.set_data(ret)
         return api_response.return_ok()
 
@@ -3092,19 +2982,45 @@ class FixNewSpecificationWarnings(Resource):
             api_response.set_missing_fields(wrong_fields)
             return api_response.return_bad_request_missing_fields()
 
+        component_id = parse_int(request_data["id"])
+        if component_id is None or component_id < 1:
+            api_response.set_message("id must be a positive integer")
+            return api_response.return_bad_request()
         dbi = get_db()
 
-        query = dbi.session.query(ApiModel).filter(ApiModel.id == request_data["id"])
+        query = dbi.session.query(ApiModel).filter(ApiModel.id == component_id)
         apis = query.all()
 
         if len(apis) != 1:
             return api_response.return_not_found_sw_component()
 
         api = apis[0]
+        user = get_active_user_from_request(request_data, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        if user.role not in USER_ROLES_WRITE_PERMISSIONS or "w" not in get_api_user_permissions(
+            api, user, dbi.session
+        ):
+            return api_response.return_forbidden_write()
 
-        spec = get_api_specification(api.raw_specification_url)
+        try:
+            root_id = traceability_integer(request_data.get("root-id"), 1)
+        except (TypeError, ValueError):
+            api_response.set_message("Select a document root using root-id")
+            return api_response.return_bad_request()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == root_id, TraceabilityRootModel.api_id == api.id,
+            TraceabilityRootModel.work_item_type == "document",
+        ).first()
+        if root is None:
+            return api_response.return_not_found()
+        item = root.resolve_work_item(dbi.session)
+        spec = get_api_specification(item.get("url", "")) if item else None
 
-        analysis = check_direct_work_items_against_another_spec_file(dbi.session, spec, api)
+        if spec is None:
+            return api_response.return_not_found()
+
+        analysis = check_direct_work_items_against_another_spec_file(dbi.session, spec, api, root_id)
 
         # ApiSwRequirements
         for i in range(len(analysis["sw-requirements"]["warning"])):
@@ -3115,7 +3031,8 @@ class FixNewSpecificationWarnings(Resource):
             )
             if len(sr_all) == 1:
                 sr_all[0].offset = analysis["sw-requirements"]["warning"][i]["new-offset"]
-                dbi.session.commit()
+                sr_all[0].edited_by = user
+                sr_all[0].edited_by_id = user.id
 
         # ApiTestSpecification
         for i in range(len(analysis["test-specifications"]["warning"])):
@@ -3126,7 +3043,8 @@ class FixNewSpecificationWarnings(Resource):
             )
             if len(ts_all) == 1:
                 ts_all[0].offset = analysis["test-specifications"]["warning"][i]["new-offset"]
-                dbi.session.commit()
+                ts_all[0].edited_by = user
+                ts_all[0].edited_by_id = user.id
 
         # ApiTestCase
         for i in range(len(analysis["test-cases"]["warning"])):
@@ -3137,7 +3055,8 @@ class FixNewSpecificationWarnings(Resource):
             )
             if len(tc_all) == 1:
                 tc_all[0].offset = analysis["test-cases"]["warning"][i]["new-offset"]
-                dbi.session.commit()
+                tc_all[0].edited_by = user
+                tc_all[0].edited_by_id = user.id
 
         # ApiJustification
         for i in range(len(analysis["justifications"]["warning"])):
@@ -3148,7 +3067,8 @@ class FixNewSpecificationWarnings(Resource):
             )
             if len(j_all) == 1:
                 j_all[0].offset = analysis["justifications"]["warning"][i]["new-offset"]
-                dbi.session.commit()
+                j_all[0].edited_by = user
+                j_all[0].edited_by_id = user.id
 
         # ApiDocument
         for i in range(len(analysis["documents"]["warning"])):
@@ -3159,8 +3079,17 @@ class FixNewSpecificationWarnings(Resource):
             )
             if len(doc_all) == 1:
                 doc_all[0].offset = analysis["documents"]["warning"][i]["new-offset"]
-                dbi.session.commit()
+                doc_all[0].edited_by = user
+                doc_all[0].edited_by_id = user.id
 
+        if root_id is not None:
+            for snippet in dbi.session.query(TraceabilitySnippetModel).filter_by(root_id=root_id).all():
+                if (spec[snippet.offset:snippet.offset + len(snippet.section)] != snippet.section
+                        and snippet.section and spec.count(snippet.section) == 1):
+                    snippet.offset = spec.index(snippet.section)
+                    snippet.edited_by = user
+                    snippet.edited_by_id = user.id
+        dbi.session.commit()
         api_response.set_data(True)
         return api_response.return_ok()
 
@@ -3264,6 +3193,9 @@ class Api(Resource):
         api_response.set_args(request.get_json(force=True))
 
         request_data = request.get_json(force=True)
+        if "raw-specification-url" in request_data or "raw_specification_url" in request_data:
+            api_response.set_message("Configure reference documents through traceability roots")
+            return api_response.return_bad_request()
         post_fields = self.fields_hashes.copy()
         post_fields.append("action")
         post_fields.remove("default-view")
@@ -3298,6 +3230,8 @@ class Api(Resource):
             source_api = dbi.session.query(ApiModel).filter(ApiModel.id == request_data["api-id"]).all()
             if len(source_api) != 1:
                 return api_response.return_not_found_api()
+            if "r" not in get_api_user_permissions(source_api[0], user, dbi.session):
+                return api_response.return_forbidden_read()
             if source_api[0].api != request_data["api"]:
                 api_response.set_message("New Api name differ from the original one")
                 return api_response.return_conflict()
@@ -3320,7 +3254,6 @@ class Api(Resource):
             request_data["api"],
             request_data["library"],
             request_data["library-version"],
-            request_data["raw-specification-url"],
             request_data["category"],
             "",  # Checksum
             request_data["implementation-file"],
@@ -3349,27 +3282,28 @@ class Api(Resource):
 
         if request_data["action"] == "fork":
             dbi.session.commit()  # to read the id
+            root_ids = copy_traceability_roots(dbi, source_api[0], new_api, user)
 
             # Clone ApiJustification
             api_justifications = (
                 dbi.session.query(ApiJustificationModel).filter(ApiJustificationModel.api_id == source_api[0].id).all()
             )
             for api_justification in api_justifications:
-                api_justification.fork(new_api, dbi.session)
+                api_justification.fork(new_api, dbi.session, root_id=root_ids.get(api_justification.root_id))
 
             # Clone ApiDocument
             api_documents = (
                 dbi.session.query(ApiDocumentModel).filter(ApiDocumentModel.api_id == source_api[0].id).all()
             )
             for api_document in api_documents:
-                api_document.fork(new_api, dbi.session)
+                api_document.fork(new_api, dbi.session, root_id=root_ids.get(api_document.root_id))
 
             # Clone ApiSwRequirement
             api_sw_requirements = (
                 dbi.session.query(ApiSwRequirementModel).filter(ApiSwRequirementModel.api_id == source_api[0].id).all()
             )
             for api_sw_requirement in api_sw_requirements:
-                api_sw_requirement.fork(new_api, dbi.session)
+                api_sw_requirement.fork(new_api, dbi.session, root_id=root_ids.get(api_sw_requirement.root_id))
 
             # Clone ApiTestSpecification
             api_test_specifications = (
@@ -3378,14 +3312,14 @@ class Api(Resource):
                 .all()
             )
             for api_test_specification in api_test_specifications:
-                api_test_specification.fork(new_api, dbi.session)
+                api_test_specification.fork(new_api, dbi.session, root_id=root_ids.get(api_test_specification.root_id))
 
             # Clone ApiTestCase
             api_test_cases = (
                 dbi.session.query(ApiTestCaseModel).filter(ApiTestCaseModel.api_id == source_api[0].id).all()
             )
             for api_test_case in api_test_cases:
-                api_test_case.fork(new_api, dbi.session)
+                api_test_case.fork(new_api, dbi.session, root_id=root_ids.get(api_test_case.root_id))
 
         dbi.session.commit()
         api_response.set_data(new_api.as_dict())
@@ -3399,6 +3333,9 @@ class Api(Resource):
         api_response.set_logger(logger)
         api_response.set_args(request_data)
 
+        if "raw-specification-url" in request_data or "raw_specification_url" in request_data:
+            api_response.set_message("Configure reference documents through traceability roots")
+            return api_response.return_bad_request()
         put_fields = self.fields_hashes.copy()
         put_fields.append("api-id")
         wrong_fields = get_wrong_mandatory_fields(put_fields, request_data)
@@ -3718,6 +3655,32 @@ class ApiHistory(Resource):
         return api_response.return_ok()
 
 
+def copy_traceability_roots(dbi, source_api, new_api, user):
+    """Copy root structure without carrying decisions to a new component revision."""
+    root_ids = {}
+    for source_root in dbi.session.query(TraceabilityRootModel).filter(
+        TraceabilityRootModel.api_id == source_api.id
+    ).order_by(TraceabilityRootModel.order_index, TraceabilityRootModel.id).all():
+        copied_root = TraceabilityRootModel(
+            api_id=new_api.id, work_item_type=source_root.work_item_type,
+            work_item_id=source_root.work_item_id,
+            work_item_version=source_root.work_item_version,
+            order_index=source_root.order_index,
+        )
+        dbi.session.add(copied_root)
+        dbi.session.flush()
+        root_ids[source_root.id] = copied_root.id
+        for snippet in dbi.session.query(TraceabilitySnippetModel).filter(
+            TraceabilitySnippetModel.root_id == source_root.id
+        ).all():
+            dbi.session.add(TraceabilitySnippetModel(
+                new_api.id, copied_root.id, snippet.section, snippet.offset, user,
+            ))
+    dbi.session.commit()
+
+    return root_ids
+
+
 class ApiNewVersion(Resource):
     route = "/apis/new-version"
 
@@ -3750,6 +3713,11 @@ class ApiNewVersion(Resource):
             api_response.set_missing_fields(wrong_fields)
             return api_response.return_bad_request_missing_fields()
 
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        if user.role not in USER_ROLES_WRITE_PERMISSIONS:
+            return api_response.return_forbidden_write()
+
         new_version = request_data["new-version"]
 
         same_existing_apis = (
@@ -3767,7 +3735,6 @@ class ApiNewVersion(Resource):
             api.api,
             api.library,
             new_version,
-            api.raw_specification_url,
             api.category,
             api.checksum,
             api.implementation_file,
@@ -3788,40 +3755,42 @@ class ApiNewVersion(Resource):
         dbi.session.add(new_api)
         dbi.session.commit()
 
+        root_ids = copy_traceability_roots(dbi, api, new_api, user)
+
         # Clone ApiSwRequirements
         api_sw_requirements = dbi.session.query(ApiSwRequirementModel).filter(
             ApiSwRequirementModel.api_id == api.id
         ).all()
         for api_sw_requirement in api_sw_requirements:
-            api_sw_requirement.fork(new_api, dbi.session)
+            api_sw_requirement.fork(new_api, dbi.session, root_id=root_ids.get(api_sw_requirement.root_id))
 
         # Clone ApiTestSpecifications
         api_test_specifications = dbi.session.query(ApiTestSpecificationModel).filter(
             ApiTestSpecificationModel.api_id == api.id
         ).all()
         for api_test_specification in api_test_specifications:
-            api_test_specification.fork(new_api, dbi.session)
+            api_test_specification.fork(new_api, dbi.session, root_id=root_ids.get(api_test_specification.root_id))
 
         # Clone ApiTestCases
         api_test_cases = dbi.session.query(ApiTestCaseModel).filter(
             ApiTestCaseModel.api_id == api.id
         ).all()
         for api_test_case in api_test_cases:
-            api_test_case.fork(new_api, dbi.session)
+            api_test_case.fork(new_api, dbi.session, root_id=root_ids.get(api_test_case.root_id))
 
         # Clone ApiDocuments
         api_documents = dbi.session.query(ApiDocumentModel).filter(
             ApiDocumentModel.api_id == api.id
         ).all()
         for api_document in api_documents:
-            api_document.fork(new_api, dbi.session)
+            api_document.fork(new_api, dbi.session, root_id=root_ids.get(api_document.root_id))
 
         # Clone ApiJustifications
         api_justifications = dbi.session.query(ApiJustificationModel).filter(
             ApiJustificationModel.api_id == api.id
         ).all()
         for api_justification in api_justifications:
-            api_justification.fork(new_api, dbi.session)
+            api_justification.fork(new_api, dbi.session, root_id=root_ids.get(api_justification.root_id))
 
         api_response.set_data(new_api.as_dict())
         return api_response.return_created()
@@ -3855,15 +3824,58 @@ class ApiSpecification(Resource):
         api_response.set_logger(logger)
         api_response.set_args(get_query_string_args(request.args))
 
-        spec = get_api_specification(api.raw_specification_url)
+        roots = dbi.session.query(TraceabilityRootModel).filter_by(api_id=api.id).order_by(
+            TraceabilityRootModel.order_index, TraceabilityRootModel.id).all()
+        document = next((root.resolve_work_item(dbi.session) for root in roots
+                         if root.work_item_type == "document"), None)
+        spec = get_api_specification(document.get("url", "")) if document else None
 
         permissions = get_api_user_permissions(api, user, dbi.session)
         ret = api.as_dict()
         ret["raw_specification"] = spec
+        ret["roots"] = [root.as_dict(dbi.session) for root in roots]
         ret["permissions"] = permissions
 
         api_response.set_data(ret)
         return api_response.return_ok()
+
+
+def resolve_traceability_root_for_mapping(dbi, api, request_data, section, offset):
+    """Resolve a direct mapping to a configured root of the same component."""
+    with dbi.session.no_autoflush:
+        requested_root_id = request_data.get("root-id")
+        if requested_root_id not in (None, ""):
+            try:
+                root_id = traceability_integer(requested_root_id, 1)
+            except (TypeError, ValueError):
+                return None, "root-id must be a positive integer"
+            root = dbi.session.query(TraceabilityRootModel).filter(
+                TraceabilityRootModel.id == root_id,
+                TraceabilityRootModel.api_id == api.id,
+            ).with_for_update().first()
+            return (root, None) if root is not None else (None, "Traceability root not found")
+
+        roots = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.api_id == api.id
+        ).with_for_update().all()
+        if not roots:
+            return None, "Configure a traceability root before mapping work items"
+        if len(roots) == 1:
+            return roots[0], None
+
+        candidates = []
+        for root in roots:
+            if root.work_item_type != "document":
+                continue
+            item = root.resolve_work_item(dbi.session)
+            if item is None:
+                continue
+            specification = get_api_specification(item.get("url", ""))
+            if specification is not None and offset >= 0 and specification[offset:offset + len(section)] == section:
+                candidates.append(root)
+        if len(candidates) == 1:
+            return candidates[0], None
+        return None, "root-id is required when a mapping could belong to multiple traceability roots"
 
 
 class ApiTestSpecificationsMapping(Resource):
@@ -3912,6 +3924,13 @@ class ApiTestSpecificationsMapping(Resource):
         offset = request_data["offset"]
         coverage = request_data["coverage"]
 
+        root, root_error = resolve_traceability_root_for_mapping(
+            dbi, api, request_data, request_data["section"], request_data["offset"],
+        )
+        if root_error:
+            api_response.set_message(root_error)
+            return api_response.return_conflict()
+
         if "id" not in request_data["test-specification"].keys():
             # Create a new one
             # `status` field should be skipped because a default is assigned in the model
@@ -3941,12 +3960,12 @@ class ApiTestSpecificationsMapping(Resource):
             new_test_specification = TestSpecificationModel(
                 title, preconditions, test_description, expected_behavior, user
             )
-            new_test_specification_mapping_api = ApiTestSpecificationModel(
+            new_test_specification_mapping_root = ApiTestSpecificationModel(
                 api, new_test_specification, section, offset, coverage, user
             )
 
             dbi.session.add(new_test_specification)
-            dbi.session.add(new_test_specification_mapping_api)
+            dbi.session.add(new_test_specification_mapping_root)
 
         else:
             id = request_data["test-specification"]["id"]
@@ -3954,6 +3973,7 @@ class ApiTestSpecificationsMapping(Resource):
             # Check for existing mapping
             existing_tss_mapping = dbi.session.query(ApiTestSpecificationModel).filter(
                 ApiTestSpecificationModel.api_id == api.id).filter(
+                    ApiTestSpecificationModel.root_id == root.id).filter(
                     ApiTestSpecificationModel.test_specification_id == id).filter(
                         ApiTestSpecificationModel.section == section).filter(
                             ApiTestSpecificationModel.offset == offset).all()
@@ -3969,31 +3989,33 @@ class ApiTestSpecificationsMapping(Resource):
                 api_response.set_message(f"Unable to find the Test Specification id {id}")
                 return api_response.return_not_found()
 
-            new_test_specification_mapping_api = ApiTestSpecificationModel(
+            new_test_specification_mapping_root = ApiTestSpecificationModel(
                 api, existing_test_specification, section, offset, coverage, user
             )
-            dbi.session.add(new_test_specification_mapping_api)
+            dbi.session.add(new_test_specification_mapping_root)
+
+        new_test_specification_mapping_root.root_id = root.id
 
         dbi.session.commit()  # To have the id
 
         # Add Notifications
         notification = (
             f"{user.username} added Test Specification "
-            f"{new_test_specification_mapping_api.test_specification.id} "
+            f"{new_test_specification_mapping_root.test_specification.id} "
             f"mapped to "
             f"{api.api} as part of the library {api.library}"
         )
         notifications = NotificationModel(
             api,
             NOTIFICATION_CATEGORY_NEW,
-            f"{api.api} - Test Specification mapping " f"{new_test_specification_mapping_api.id} " f"has been added",
+            f"{api.api} - Test Specification mapping " f"{new_test_specification_mapping_root.id} " f"has been added",
             notification,
             f"[{user.id}]",
             f"/mapping/{api.id}",
         )
         dbi.session.add(notifications)
         dbi.session.commit()
-        api_response.set_data(new_test_specification_mapping_api.as_dict())
+        api_response.set_data(new_test_specification_mapping_root.as_dict(db_session=dbi.session))
         return api_response.return_created()
 
     @api_response_decorator
@@ -4020,9 +4042,12 @@ class ApiTestSpecificationsMapping(Resource):
             return api_response.return_bad_request_missing_fields()
 
         try:
-            test_specification_mapping_api = (
+            test_specification_mapping_root = (
                 dbi.session.query(ApiTestSpecificationModel)
-                .filter(ApiTestSpecificationModel.id == request_data["relation-id"])
+                .filter(
+                    ApiTestSpecificationModel.id == request_data["relation-id"],
+                    ApiTestSpecificationModel.api_id == api.id,
+                )
                 .one()
             )
         except NoResultFound:
@@ -4032,7 +4057,7 @@ class ApiTestSpecificationsMapping(Resource):
             )
             return api_response.return_not_found()
 
-        test_specification = test_specification_mapping_api.test_specification
+        test_specification = test_specification_mapping_root.test_specification
 
         # Update only modified fields
         modified_ts = False
@@ -4046,20 +4071,20 @@ class ApiTestSpecificationsMapping(Resource):
             setattr(test_specification, "edited_by_id", user.id)
 
         modified_tsa = False
-        if test_specification_mapping_api.section != request_data["section"]:
+        if test_specification_mapping_root.section != request_data["section"]:
             modified_tsa = True
-            test_specification_mapping_api.section = request_data["section"]
+            test_specification_mapping_root.section = request_data["section"]
 
-        if test_specification_mapping_api.offset != request_data["offset"]:
+        if test_specification_mapping_root.offset != request_data["offset"]:
             modified_tsa = True
-            test_specification_mapping_api.offset = request_data["offset"]
+            test_specification_mapping_root.offset = request_data["offset"]
 
-        if test_specification_mapping_api.coverage != int(request_data["coverage"]):
+        if test_specification_mapping_root.coverage != int(request_data["coverage"]):
             modified_tsa = True
-            test_specification_mapping_api.coverage = int(request_data["coverage"])
+            test_specification_mapping_root.coverage = int(request_data["coverage"])
 
         if modified_tsa:
-            test_specification_mapping_api.edited_by_id = user.id
+            test_specification_mapping_root.edited_by_id = user.id
 
         dbi.session.commit()
 
@@ -4067,7 +4092,7 @@ class ApiTestSpecificationsMapping(Resource):
             # Add Notifications
             notification = (
                 f"{user.username} modified test specification "
-                f"{test_specification_mapping_api.test_specification.title}"
+                f"{test_specification_mapping_root.test_specification.title}"
             )
             notifications = NotificationModel(
                 api,
@@ -4080,7 +4105,7 @@ class ApiTestSpecificationsMapping(Resource):
             dbi.session.add(notifications)
             dbi.session.commit()
 
-        api_response.set_data(test_specification_mapping_api.as_dict())
+        api_response.set_data(test_specification_mapping_root.as_dict())
         return api_response.return_ok()
 
     @api_response_decorator
@@ -4106,7 +4131,7 @@ class ApiTestSpecificationsMapping(Resource):
             return api_response.return_bad_request_missing_fields()
         # check if api ...
         try:
-            test_specification_mapping_api = (
+            test_specification_mapping_root = (
                 dbi.session.query(ApiTestSpecificationModel)
                 .filter(ApiTestSpecificationModel.id == request_data["relation-id"])
                 .one()
@@ -4118,16 +4143,16 @@ class ApiTestSpecificationsMapping(Resource):
             )
             return api_response.return_not_found()
 
-        if test_specification_mapping_api.api.id != api.id:
+        if test_specification_mapping_root.api.id != api.id:
             api_response.set_message(
                 f"The Test Specification mapping to Api id {request_data['relation-id']} "
                 "is not associated to the requested api"
             )
             return api_response.return_bad_request()
 
-        notification_ts_id = test_specification_mapping_api.test_specification.id
-        notification_ts_title = test_specification_mapping_api.test_specification.title
-        dbi.session.delete(test_specification_mapping_api)
+        notification_ts_id = test_specification_mapping_root.test_specification.id
+        notification_ts_title = test_specification_mapping_root.test_specification.title
+        dbi.session.delete(test_specification_mapping_root)
         dbi.session.commit()
 
         # Add Notifications
@@ -4144,7 +4169,7 @@ class ApiTestSpecificationsMapping(Resource):
 
         # TODO: Remove work item only user request to do
         """
-        test_specification = test_specification_mapping_api.test_specification
+        test_specification = test_specification_mapping_root.test_specification
 
         if len(dbi.session.query(ApiTestSpecificationModel).filter( \
                 ApiTestSpecificationModel.api_id == api.id).filter( \
@@ -4203,6 +4228,13 @@ class ApiTestCasesMapping(Resource):
         offset = request_data["offset"]
         coverage = request_data["coverage"]
 
+        root, root_error = resolve_traceability_root_for_mapping(
+            dbi, api, request_data, request_data["section"], request_data["offset"],
+        )
+        if root_error:
+            api_response.set_message(root_error)
+            return api_response.return_conflict()
+
         if "id" not in request_data["test-case"].keys():
             # Create a new one
             # `status` field should be skipped because a default is assigned in the model
@@ -4238,15 +4270,16 @@ class ApiTestCasesMapping(Resource):
 
             new_test_case = TestCaseModel(repository, relative_path, title, description, user)
 
-            new_test_case_mapping_api = ApiTestCaseModel(api, new_test_case, section, offset, coverage, user)
+            new_test_case_mapping_root = ApiTestCaseModel(api, new_test_case, section, offset, coverage, user)
             dbi.session.add(new_test_case)
-            dbi.session.add(new_test_case_mapping_api)
+            dbi.session.add(new_test_case_mapping_root)
         else:
             id = request_data["test-case"]["id"]
 
             # Check for existing mapping
             existing_tcs_mapping = dbi.session.query(ApiTestCaseModel).filter(
                 ApiTestCaseModel.api_id == api.id).filter(
+                    ApiTestCaseModel.root_id == root.id).filter(
                     ApiTestCaseModel.test_case_id == id).filter(
                         ApiTestCaseModel.section == section).filter(
                             ApiTestCaseModel.offset == offset).all()
@@ -4260,28 +4293,30 @@ class ApiTestCasesMapping(Resource):
                 api_response.set_message(f"Unable to find the Test Case id {id}")
                 return api_response.return_not_found()
 
-            new_test_case_mapping_api = ApiTestCaseModel(api, existing_test_case, section, offset, coverage, user)
+            new_test_case_mapping_root = ApiTestCaseModel(api, existing_test_case, section, offset, coverage, user)
 
-            dbi.session.add(new_test_case_mapping_api)
+            dbi.session.add(new_test_case_mapping_root)
+
+        new_test_case_mapping_root.root_id = root.id
 
         dbi.session.commit()  # To have the id
 
         # Add Notifications
         notification = (
-            f"{user.username} added Test Case {new_test_case_mapping_api.test_case.id} "
+            f"{user.username} added Test Case {new_test_case_mapping_root.test_case.id} "
             f"mapped to "
             f"{api.api} as part of the library {api.library}"
         )
         notifications = NotificationModel(
             api,
             NOTIFICATION_CATEGORY_NEW,
-            f"{api.api} - Test Case mapping " f"{new_test_case_mapping_api.id} has been added",
+            f"{api.api} - Test Case mapping " f"{new_test_case_mapping_root.id} has been added",
             notification,
             f"[{user.id}]",
             f"/mapping/{api.id}",
         )
         dbi.session.add(notifications)
-        api_response.set_data(new_test_case_mapping_api.as_dict(db_session=dbi.session))
+        api_response.set_data(new_test_case_mapping_root.as_dict(db_session=dbi.session))
         return api_response.return_created()
 
     @api_response_decorator
@@ -4307,10 +4342,15 @@ class ApiTestCasesMapping(Resource):
             return api_response.return_bad_request_missing_fields()
 
         try:
-            test_case_mapping_api = (
-                dbi.session.query(ApiTestCaseModel).filter(ApiTestCaseModel.id == request_data["relation-id"]).one()
+            test_case_mapping_root = (
+                dbi.session.query(ApiTestCaseModel)
+                .filter(
+                    ApiTestCaseModel.id == request_data["relation-id"],
+                    ApiTestCaseModel.api_id == api.id,
+                )
+                .one()
             )
-            test_case = test_case_mapping_api.test_case
+            test_case = test_case_mapping_root.test_case
         except NoResultFound:
             api_response.set_message(
                 f"Unable to find the Test Case mapping to Api id "
@@ -4337,20 +4377,20 @@ class ApiTestCasesMapping(Resource):
             setattr(test_case, "edited_by_id", user.id)
 
         modified_tca = False
-        if test_case_mapping_api.section != request_data["section"]:
+        if test_case_mapping_root.section != request_data["section"]:
             modified_tca = True
-            test_case_mapping_api.section = request_data["section"]
+            test_case_mapping_root.section = request_data["section"]
 
-        if test_case_mapping_api.offset != request_data["offset"]:
+        if test_case_mapping_root.offset != request_data["offset"]:
             modified_tca = True
-            test_case_mapping_api.offset = request_data["offset"]
+            test_case_mapping_root.offset = request_data["offset"]
 
-        if test_case_mapping_api.coverage != int(request_data["coverage"]):
+        if test_case_mapping_root.coverage != int(request_data["coverage"]):
             modified_tca = True
-            test_case_mapping_api.coverage = int(request_data["coverage"])
+            test_case_mapping_root.coverage = int(request_data["coverage"])
 
         if modified_tca:
-            test_case_mapping_api.edited_by_id = user.id
+            test_case_mapping_root.edited_by_id = user.id
 
         dbi.session.commit()
 
@@ -4368,7 +4408,7 @@ class ApiTestCasesMapping(Resource):
             dbi.session.add(notifications)
             dbi.session.commit()
 
-        api_response.set_data(test_case_mapping_api.as_dict())
+        api_response.set_data(test_case_mapping_root.as_dict())
         return api_response.return_ok()
 
     @api_response_decorator
@@ -4395,7 +4435,7 @@ class ApiTestCasesMapping(Resource):
 
         # check if api ...
         try:
-            test_case_mapping_api = (
+            test_case_mapping_root = (
                 dbi.session.query(ApiTestCaseModel).filter(ApiTestCaseModel.id == request_data["relation-id"]).one()
             )
         except NoResultFound:
@@ -4405,16 +4445,16 @@ class ApiTestCasesMapping(Resource):
             )
             return api_response.return_not_found()
 
-        if test_case_mapping_api.api.id != api.id:
+        if test_case_mapping_root.api.id != api.id:
             api_response.set_message(
                 f"The Test Case mapping to Api id {request_data['relation-id']} "
                 "is not associated to the requested api"
             )
             return api_response.return_bad_request()
 
-        notification_tc_id = test_case_mapping_api.test_case.id
-        notification_tc_title = test_case_mapping_api.test_case.title
-        dbi.session.delete(test_case_mapping_api)
+        notification_tc_id = test_case_mapping_root.test_case.id
+        notification_tc_title = test_case_mapping_root.test_case.title
+        dbi.session.delete(test_case_mapping_root)
         dbi.session.commit()
 
         # Add Notifications
@@ -4431,7 +4471,7 @@ class ApiTestCasesMapping(Resource):
 
         # TODO: Remove work item only user request to do
         """
-        test_case = test_case_mapping_api.test_case
+        test_case = test_case_mapping_root.test_case
 
         if len(dbi.session.query(ApiTestCaseModel).filter( \
                 ApiTestCaseModel.api_id == api.id).filter( \
@@ -4699,7 +4739,7 @@ class MappingUsage(Resource):
             model = TestSpecificationTestCaseModel
             parent_model = ApiTestSpecificationModel
             ts_api_data = dbi.session.query(model).join(parent_model).filter(model.test_case_id == wi_id).all()
-            api_ids += [x.sw_requirement_mapping_api.api_id for x in ts_api_data]
+            api_ids += [x.sw_requirement_mapping_root.api_id for x in ts_api_data]
 
             # indirect test specification sw requirement:
             model = TestSpecificationTestCaseModel
@@ -4711,10 +4751,10 @@ class MappingUsage(Resource):
             sr_api_data = (
                 dbi.session.query(model)
                 .join(parent_model)
-                .filter(model.sw_requirement_mapping_api_id.in_(sr_ts_ids))
+                .filter(model.sw_requirement_mapping_root_id.in_(sr_ts_ids))
                 .all()
             )
-            api_ids += [x.sw_requirement_mapping_api.api_id for x in sr_api_data]
+            api_ids += [x.sw_requirement_mapping_root.api_id for x in sr_api_data]
 
         apis = dbi.session.query(ApiModel).filter(ApiModel.id.in_(api_ids)).all()
 
@@ -4744,26 +4784,129 @@ class ApiSpecificationsMapping(Resource):
         """
         get api specifications mapping
         """
-        request_data = get_query_string_args(request.args)
-        api_response.set_logger(logger)
-        api_response.set_args(request_data)
-
-        mapped_sections = []
-        unmapped_sections = []
-
-        api_specification = get_api_specification(api.raw_specification_url)
-        if api_specification is None:
-            api_response.set_message("Unable to find the Api Specification")
-            return api_response.return_not_found()
-
-        mapped_sections = [
-            {"section": api_specification, "offset": 0, "coverage": 0, _Ds: [], _TCs: [], _TSs: [], _SRs: [], _Js: []}
-        ]
-
-        ret = {"mapped": mapped_sections, "unmapped": unmapped_sections}
-
-        api_response.set_data(ret)
+        args = get_query_string_args(request.args)
+        matrix = root_view_matrix(dbi, api, args.get("root-id"), "specifications")
+        api_response.set_data({
+            "mapped": [section for sections in matrix["sections"].values() for section in sections],
+            "unmapped": [item for items in matrix["unmapped"].values() for item in items],
+            "roots": matrix["roots"], "total_coverage": matrix["total_coverage"],
+        })
         return api_response.return_ok()
+
+
+def build_root_dynamic_view(dbi, api, root_id, api_specification, is_document=True):
+    def _group_mappings(mapping_rows, work_item_key, work_item_id_field):
+        """Group mapping rows by work item ID, collecting snippets."""
+        groups = {}
+        for row in mapping_rows:
+            row_dict = row.as_dict(db_session=dbi.session)
+            if not is_document:
+                row_dict["offset"] = 0
+                row_dict["section"] = api_specification
+            current_offset = row_dict["offset"]
+            current_section = row_dict["section"]
+            match = (
+                api_specification[current_offset: current_offset + len(current_section)]
+                == current_section
+            )
+            wi_id = row_dict[work_item_key]["id"]
+            snippet = {
+                "section": row_dict["section"],
+                "offset": row_dict["offset"],
+                "relation_id": row_dict["relation_id"],
+                "coverage": row_dict["coverage"],
+                "covered": row_dict.get("covered", row_dict["coverage"]),
+                "match": match,
+                "__tablename__": row_dict["__tablename__"],
+                "root_id": root_id,
+            }
+            if wi_id not in groups:
+                groups[wi_id] = {
+                    work_item_key: row_dict[work_item_key],
+                    "snippets": [],
+                    "created_by": row_dict.get("created_by", ""),
+                }
+                if "version" in row_dict:
+                    groups[wi_id]["version"] = row_dict["version"]
+            groups[wi_id]["snippets"].append(snippet)
+        return list(groups.values())
+
+    sr_rows = (
+        dbi.session.query(ApiSwRequirementModel)
+        .filter(ApiSwRequirementModel.api_id == api.id, ApiSwRequirementModel.root_id == root_id)
+        .order_by(ApiSwRequirementModel.offset.asc())
+        .all()
+    )
+    grouped_srs = _group_mappings(sr_rows, _SR, "sw_requirement_id")
+    for sr_group in grouped_srs:
+        for snippet in sr_group["snippets"]:
+            if snippet["match"]:
+                dummy_srm = {
+                    "relation_id": snippet["relation_id"],
+                    "__tablename__": snippet["__tablename__"],
+                }
+                children = get_sw_requirement_children(dbi, dummy_srm)
+                snippet[_SRs] = children.get(_SRs, [])
+                snippet[_TSs] = children.get(_TSs, [])
+                snippet[_TCs] = children.get(_TCs, [])
+
+    ts_rows = (
+        dbi.session.query(ApiTestSpecificationModel)
+        .filter(ApiTestSpecificationModel.api_id == api.id, ApiTestSpecificationModel.root_id == root_id)
+        .order_by(ApiTestSpecificationModel.offset.asc())
+        .all()
+    )
+    grouped_tss = _group_mappings(ts_rows, _TS, "test_specification_id")
+    for group in grouped_tss:
+        for snippet in group["snippets"]:
+            children = dbi.session.query(TestSpecificationTestCaseModel).filter(
+                TestSpecificationTestCaseModel.test_specification_mapping_root_id == snippet["relation_id"]
+            ).all()
+            snippet[_TCs] = [child.as_dict(db_session=dbi.session) for child in children]
+
+    tc_rows = (
+        dbi.session.query(ApiTestCaseModel)
+        .filter(ApiTestCaseModel.api_id == api.id, ApiTestCaseModel.root_id == root_id)
+        .order_by(ApiTestCaseModel.offset.asc())
+        .all()
+    )
+    grouped_tcs = _group_mappings(tc_rows, _TC, "test_case_id")
+
+    j_rows = (
+        dbi.session.query(ApiJustificationModel)
+        .filter(ApiJustificationModel.api_id == api.id, ApiJustificationModel.root_id == root_id)
+        .order_by(ApiJustificationModel.offset.asc())
+        .all()
+    )
+    grouped_js = _group_mappings(j_rows, _J, "justification_id")
+
+    doc_rows = (
+        dbi.session.query(ApiDocumentModel)
+        .filter(ApiDocumentModel.api_id == api.id, ApiDocumentModel.root_id == root_id)
+        .order_by(ApiDocumentModel.offset.asc())
+        .all()
+    )
+    grouped_docs = _group_mappings(doc_rows, _D, "document_id")
+    for doc_group in grouped_docs:
+        for snippet in doc_group["snippets"]:
+            if snippet["match"]:
+                dummy_dm = {
+                    "relation_id": snippet["relation_id"],
+                    "__tablename__": snippet["__tablename__"],
+                }
+                children = get_document_children(dbi, dummy_dm)
+                snippet[_Ds] = children.get(_Ds, [])
+
+    ret = {
+        "specification": api_specification,
+        _SRs: grouped_srs,
+        _TSs: grouped_tss,
+        _TCs: grouped_tcs,
+        _Js: grouped_js,
+        _Ds: grouped_docs,
+    }
+
+    return ret
 
 
 class ApiDynamicViewMapping(Resource):
@@ -4771,127 +4914,31 @@ class ApiDynamicViewMapping(Resource):
 
     @api_response_decorator
     @check_api_user_read_permission
-    def get(
-        self,
-        api: ApiModel = None,
-        user: UserModel = None,
-        dbi: db_orm.DbInterface = None,
-        api_response: ApiResponse = None,
-    ):
-        """
-        Dynamic view: returns full specification + all direct work items
-        deduplicated by work item ID, each with a list of snippet mappings.
-        """
-        request_data = get_query_string_args(request.args)
-        api_response.set_logger(logger)
-        api_response.set_args(request_data)
-
-        api_specification = get_api_specification(api.raw_specification_url)
-        if api_specification is None:
-            api_response.set_message("Unable to find the Api Specification")
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        if "root-id" in args:
+            try:
+                traceability_integer(args["root-id"], 1)
+            except (TypeError, ValueError):
+                return api_response.return_bad_request()
+        matrix = root_view_matrix(dbi, api, args.get("root-id"))
+        if "root-id" in args and not matrix["roots"]:
             return api_response.return_not_found()
-
-        def _group_mappings(mapping_rows, work_item_key, work_item_id_field):
-            """Group mapping rows by work item ID, collecting snippets."""
-            groups = {}
-            for row in mapping_rows:
-                row_dict = row.as_dict(db_session=dbi.session)
-                current_offset = row_dict["offset"]
-                current_section = row_dict["section"]
-                match = (
-                    api_specification[current_offset: current_offset + len(current_section)]
-                    == current_section
-                )
-                wi_id = row_dict[work_item_key]["id"]
-                snippet = {
-                    "section": row_dict["section"],
-                    "offset": row_dict["offset"],
-                    "relation_id": row_dict["relation_id"],
-                    "coverage": row_dict["coverage"],
-                    "covered": row_dict.get("covered", row_dict["coverage"]),
-                    "match": match,
-                    "__tablename__": row_dict["__tablename__"],
-                }
-                if wi_id not in groups:
-                    groups[wi_id] = {
-                        work_item_key: row_dict[work_item_key],
-                        "snippets": [],
-                        "created_by": row_dict.get("created_by", ""),
-                    }
-                    if "version" in row_dict:
-                        groups[wi_id]["version"] = row_dict["version"]
-                groups[wi_id]["snippets"].append(snippet)
-            return list(groups.values())
-
-        sr_rows = (
-            dbi.session.query(ApiSwRequirementModel)
-            .filter(ApiSwRequirementModel.api_id == api.id)
-            .order_by(ApiSwRequirementModel.offset.asc())
-            .all()
-        )
-        grouped_srs = _group_mappings(sr_rows, _SR, "sw_requirement_id")
-        for sr_group in grouped_srs:
-            for snippet in sr_group["snippets"]:
-                if snippet["match"]:
-                    dummy_srm = {
-                        "relation_id": snippet["relation_id"],
-                        "__tablename__": snippet["__tablename__"],
-                    }
-                    children = get_sw_requirement_children(dbi, dummy_srm)
-                    snippet[_SRs] = children.get(_SRs, [])
-                    snippet[_TSs] = children.get(_TSs, [])
-                    snippet[_TCs] = children.get(_TCs, [])
-
-        ts_rows = (
-            dbi.session.query(ApiTestSpecificationModel)
-            .filter(ApiTestSpecificationModel.api_id == api.id)
-            .order_by(ApiTestSpecificationModel.offset.asc())
-            .all()
-        )
-        grouped_tss = _group_mappings(ts_rows, _TS, "test_specification_id")
-
-        tc_rows = (
-            dbi.session.query(ApiTestCaseModel)
-            .filter(ApiTestCaseModel.api_id == api.id)
-            .order_by(ApiTestCaseModel.offset.asc())
-            .all()
-        )
-        grouped_tcs = _group_mappings(tc_rows, _TC, "test_case_id")
-
-        j_rows = (
-            dbi.session.query(ApiJustificationModel)
-            .filter(ApiJustificationModel.api_id == api.id)
-            .order_by(ApiJustificationModel.offset.asc())
-            .all()
-        )
-        grouped_js = _group_mappings(j_rows, _J, "justification_id")
-
-        doc_rows = (
-            dbi.session.query(ApiDocumentModel)
-            .filter(ApiDocumentModel.api_id == api.id)
-            .order_by(ApiDocumentModel.offset.asc())
-            .all()
-        )
-        grouped_docs = _group_mappings(doc_rows, _D, "document_id")
-        for doc_group in grouped_docs:
-            for snippet in doc_group["snippets"]:
-                if snippet["match"]:
-                    dummy_dm = {
-                        "relation_id": snippet["relation_id"],
-                        "__tablename__": snippet["__tablename__"],
-                    }
-                    children = get_document_children(dbi, dummy_dm)
-                    snippet[_Ds] = children.get(_Ds, [])
-
-        ret = {
-            "specification": api_specification,
-            _SRs: grouped_srs,
-            _TSs: grouped_tss,
-            _TCs: grouped_tcs,
-            _Js: grouped_js,
-            _Ds: grouped_docs,
-        }
-
+        views = []
+        for root in matrix["roots"]:
+            item = root.get("work_item") or {}
+            is_document = root["work_item_type"] == "document"
+            text = get_api_specification(item.get("url", "")) if is_document else item.get(
+                "title", item.get("description", ""))
+            view = build_root_dynamic_view(dbi, api, root["id"], text or "", is_document)
+            view["root"] = root
+            view["sections"] = matrix["sections"].get(str(root["id"]), [])
+            view["stale_snippets"] = matrix["stale_snippets"].get(str(root["id"]), [])
+            views.append(view)
+        ret = dict(views[0]) if len(views) == 1 else {}
+        ret.update(matrix)
+        ret["root_views"] = views
         api_response.set_data(ret)
         return api_response.return_ok()
 
@@ -4912,43 +4959,13 @@ class ApiJustificationsMapping(Resource):
         """
         get api justifications mapping
         """
-        request_data = get_query_string_args(request.args)
-        api_response.set_logger(logger)
-        api_response.set_args(request_data)
-
-        # undesired_keys = ['section', 'offset']
-
-        api_specification = get_api_specification(api.raw_specification_url)
-        if api_specification is None:
-            api_response.set_message("Unable to find the Api Specification")
-            return api_response.return_not_found()
-
-        justifications = (
-            dbi.session.query(ApiJustificationModel)
-            .filter(ApiJustificationModel.api_id == api.id)
-            .order_by(ApiJustificationModel.offset.asc())
-            .all()
-        )
-        justifications_mapping = [x.as_dict(db_session=dbi.session) for x in justifications]
-
-        mapping = {_A: api.as_dict(), _Js: justifications_mapping}
-
-        for iType in [_Js]:
-            for iMapping in range(len(mapping[iType])):
-                current_offset = mapping[iType][iMapping]["offset"]
-                current_section = mapping[iType][iMapping]["section"]
-                mapping[iType][iMapping]["match"] = (
-                    api_specification[current_offset: current_offset + len(current_section)] == current_section
-                )
-
-        mapped_sections = get_split_sections(api_specification, mapping, [_J])
-        unmapped_sections = [x for x in mapping[_Js] if not x["match"]]
-
-        unmapped_sections = extend_unmapped_sections_for_auto_fix(unmapped_sections, api_specification)
-
-        ret = {"mapped": mapped_sections, "unmapped": unmapped_sections}
-
-        api_response.set_data(ret)
+        args = get_query_string_args(request.args)
+        matrix = root_view_matrix(dbi, api, args.get("root-id"), "justifications")
+        api_response.set_data({
+            "mapped": [section for sections in matrix["sections"].values() for section in sections],
+            "unmapped": [item for items in matrix["unmapped"].values() for item in items],
+            "roots": matrix["roots"], "total_coverage": matrix["total_coverage"],
+        })
         return api_response.return_ok()
 
     @api_response_decorator
@@ -4973,6 +4990,13 @@ class ApiJustificationsMapping(Resource):
         offset = request_data["offset"]
         coverage = request_data["coverage"]
 
+        root, root_error = resolve_traceability_root_for_mapping(
+            dbi, api, request_data, request_data["section"], request_data["offset"],
+        )
+        if root_error:
+            api_response.set_message(root_error)
+            return api_response.return_conflict()
+
         if "id" not in request_data["justification"].keys():
             description = request_data["justification"]["description"]
 
@@ -4987,17 +5011,18 @@ class ApiJustificationsMapping(Resource):
                 return api_response.return_conflict()
 
             new_justification = JustificationModel(description, user)
-            new_justification_mapping_api = ApiJustificationModel(
+            new_justification_mapping_root = ApiJustificationModel(
                 api, new_justification, section, offset, coverage, user
             )
             dbi.session.add(new_justification)
-            dbi.session.add(new_justification_mapping_api)
+            dbi.session.add(new_justification_mapping_root)
         else:
             id = request_data["justification"]["id"]
 
             #  Check for existing mapping
             existing_js_mapping = dbi.session.query(ApiJustificationModel).filter(
                 ApiJustificationModel.api_id == api.id).filter(
+                    ApiJustificationModel.root_id == root.id).filter(
                     ApiJustificationModel.justification_id == id).filter(
                         ApiJustificationModel.section == section).filter(
                             ApiJustificationModel.offset == offset).all()
@@ -5016,24 +5041,26 @@ class ApiJustificationsMapping(Resource):
                 api_response.set_message(f"Unable to find the Justification id {id}")
                 return api_response.return_not_found()
 
-            new_justification_mapping_api = ApiJustificationModel(
+            new_justification_mapping_root = ApiJustificationModel(
                 api, existing_justification, section, offset, coverage, user
             )
 
-            dbi.session.add(new_justification_mapping_api)
+            dbi.session.add(new_justification_mapping_root)
+
+        new_justification_mapping_root.root_id = root.id
 
         dbi.session.commit()  # TO have the id of the new justification mapping
 
         # Add Notifications
         notification = (
-            f"{user.username} added justification {new_justification_mapping_api.justification.id} "
+            f"{user.username} added justification {new_justification_mapping_root.justification.id} "
             f"mapped to "
             f"{api.api} as part of the library {api.library}"
         )
         notifications = NotificationModel(
             api,
             NOTIFICATION_CATEGORY_NEW,
-            f"Justification mapping {new_justification_mapping_api.id} has been added",
+            f"Justification mapping {new_justification_mapping_root.id} has been added",
             notification,
             f"[{user.id}]",
             f"/mapping/{api.id}",
@@ -5041,7 +5068,7 @@ class ApiJustificationsMapping(Resource):
         dbi.session.add(notifications)
 
         dbi.session.commit()
-        ret = new_justification_mapping_api.as_dict()
+        ret = new_justification_mapping_root.as_dict()
         api_response.set_data(ret)
         return api_response.return_created()
 
@@ -5066,16 +5093,19 @@ class ApiJustificationsMapping(Resource):
 
         # check if api ...
         try:
-            justification_mapping_api = (
+            justification_mapping_root = (
                 dbi.session.query(ApiJustificationModel)
-                .filter(ApiJustificationModel.id == request_data["relation-id"])
+                .filter(
+                    ApiJustificationModel.id == request_data["relation-id"],
+                    ApiJustificationModel.api_id == api.id,
+                )
                 .one()
             )
         except NoResultFound:
             api_response.set_message(f"Unable to find the Justification mapping id {request_data['relation-id']}")
             return api_response.return_not_found()
 
-        justification = justification_mapping_api.justification
+        justification = justification_mapping_root.justification
 
         # Update only modified fields
         modified_j = False
@@ -5089,32 +5119,32 @@ class ApiJustificationsMapping(Resource):
             setattr(justification, "edited_by_id", user.id)
 
         modified_ja = False
-        if request_data["section"] != justification_mapping_api.section:
+        if request_data["section"] != justification_mapping_root.section:
             modified_ja = True
-            justification_mapping_api.section = request_data["section"]
+            justification_mapping_root.section = request_data["section"]
 
-        if request_data["offset"] != justification_mapping_api.offset:
+        if request_data["offset"] != justification_mapping_root.offset:
             modified_ja = True
-            justification_mapping_api.offset = request_data["offset"]
+            justification_mapping_root.offset = request_data["offset"]
 
-        if request_data["coverage"] != justification_mapping_api.coverage:
+        if request_data["coverage"] != justification_mapping_root.coverage:
             modified_ja = True
-            justification_mapping_api.coverage = request_data["coverage"]
+            justification_mapping_root.coverage = request_data["coverage"]
 
         if modified_ja:
-            justification_mapping_api.edited_by_id = user.id
+            justification_mapping_root.edited_by_id = user.id
 
         if modified_ja or modified_j:
             # Add Notifications
             notification = (
-                f"{user.username} modified justification {justification_mapping_api.justification.id} "
+                f"{user.username} modified justification {justification_mapping_root.justification.id} "
                 f"mapped to "
                 f"{api.api} as part of the library {api.library}"
             )
             notifications = NotificationModel(
                 api,
                 NOTIFICATION_CATEGORY_EDIT,
-                f"Justification mapping {justification_mapping_api.id} " f"has been modified",
+                f"Justification mapping {justification_mapping_root.id} " f"has been modified",
                 notification,
                 f"[{user.id}]",
                 f"/mapping/{api.id}",
@@ -5122,7 +5152,7 @@ class ApiJustificationsMapping(Resource):
             dbi.session.add(notifications)
 
         dbi.session.commit()
-        ret = justification_mapping_api.as_dict()
+        ret = justification_mapping_root.as_dict()
         api_response.set_data(ret)
         return api_response.return_ok()
 
@@ -5146,27 +5176,27 @@ class ApiJustificationsMapping(Resource):
             return api_response.return_bad_request_missing_fields()
 
         # check if api ...
-        justification_mapping_api = (
+        justification_mapping_root = (
             dbi.session.query(ApiJustificationModel)
             .filter(ApiJustificationModel.id == request_data["relation-id"])
             .all()
         )
 
-        if len(justification_mapping_api) != 1:
+        if len(justification_mapping_root) != 1:
             api_response.set_message(f"Justification mapping id {request_data['relation-id']} not found")
             return api_response.return_precondition_failed()
 
-        justification_mapping_api = justification_mapping_api[0]
+        justification_mapping_root = justification_mapping_root[0]
 
-        if justification_mapping_api.api.id != api.id:
+        if justification_mapping_root.api.id != api.id:
             api_response.set_message(
                 f"The Justification mapping to Api id {request_data['relation-id']} "
                 "is not associated to the requested api"
             )
             return api_response.return_precondition_failed()
 
-        notification_j_id = justification_mapping_api.justification.id
-        dbi.session.delete(justification_mapping_api)
+        notification_j_id = justification_mapping_root.justification.id
+        dbi.session.delete(justification_mapping_root)
         dbi.session.commit()
 
         # Add Notifications
@@ -5187,7 +5217,7 @@ class ApiJustificationsMapping(Resource):
 
         # TODO: Remove work item only user request to do
         """
-        justification = justification_mapping_api.justification
+        justification = justification_mapping_root.justification
 
         if len(dbi.session.query(ApiJustificationModel).filter( \
                 ApiJustificationModel.api_id == api.id).filter( \
@@ -5210,41 +5240,13 @@ class ApiDocumentsMapping(Resource):
     @check_api_user_read_permission
     def get(self, api: ApiModel = None, user: UserModel = None, dbi: db_orm.DbInterface = None,
             api_response: ApiResponse = None):
-        request_data = get_query_string_args(request.args)
-        api_response.set_logger(logger)
-        api_response.set_args(request_data)
-
-        api_specification = get_api_specification(api.raw_specification_url)
-        if api_specification is None:
-            api_response.set_message("Unable to find the Api Specification")
-            return api_response.return_not_found()
-
-        documents = (
-            dbi.session.query(ApiDocumentModel)
-            .filter(ApiDocumentModel.api_id == api.id)
-            .order_by(ApiDocumentModel.offset.asc())
-            .all()
-        )
-        documents_mapping = [x.as_dict(db_session=dbi.session) for x in documents]
-
-        mapping = {_A: api.as_dict(), _Ds: documents_mapping}
-
-        for iType in [_Ds]:
-            for iMapping in range(len(mapping[iType])):
-                current_offset = mapping[iType][iMapping]["offset"]
-                current_section = mapping[iType][iMapping]["section"]
-                mapping[iType][iMapping]["match"] = (
-                    api_specification[current_offset: current_offset + len(current_section)] == current_section
-                )
-
-        mapped_sections = get_split_sections(api_specification, mapping, [_D])
-        unmapped_sections = [x for x in mapping[_Ds] if not x["match"]]
-
-        unmapped_sections = extend_unmapped_sections_for_auto_fix(unmapped_sections, api_specification)
-
-        ret = {"mapped": mapped_sections, "unmapped": unmapped_sections}
-
-        api_response.set_data(ret)
+        args = get_query_string_args(request.args)
+        matrix = root_view_matrix(dbi, api, args.get("root-id"), "documents")
+        api_response.set_data({
+            "mapped": [section for sections in matrix["sections"].values() for section in sections],
+            "unmapped": [item for items in matrix["unmapped"].values() for item in items],
+            "roots": matrix["roots"], "total_coverage": matrix["total_coverage"],
+        })
         return api_response.return_ok()
 
     @api_response_decorator
@@ -5268,6 +5270,13 @@ class ApiDocumentsMapping(Resource):
         mapping_section = request_data["section"]
         mapping_offset = request_data["offset"]
         mapping_coverage = request_data["coverage"]
+
+        root, root_error = resolve_traceability_root_for_mapping(
+            dbi, api, request_data, request_data["section"], request_data["offset"],
+        )
+        if root_error:
+            api_response.set_message(root_error)
+            return api_response.return_conflict()
 
         if "id" not in request_data["document"].keys():
 
@@ -5306,11 +5315,11 @@ class ApiDocumentsMapping(Resource):
                 doc_valid,
                 user,
             )
-            new_document_mapping_api = ApiDocumentModel(
+            new_document_mapping_root = ApiDocumentModel(
                 api, new_document, mapping_section, mapping_offset, mapping_coverage, user
             )
             dbi.session.add(new_document)
-            dbi.session.add(new_document_mapping_api)
+            dbi.session.add(new_document_mapping_root)
 
         else:
             id = request_data["document"]["id"]
@@ -5318,6 +5327,7 @@ class ApiDocumentsMapping(Resource):
             # Check for existing mapping
             existing_docs_mapping = dbi.session.query(ApiDocumentModel).filter(
                 ApiDocumentModel.api_id == api.id).filter(
+                    ApiDocumentModel.root_id == root.id).filter(
                     ApiDocumentModel.document_id == id).filter(
                         ApiDocumentModel.section == mapping_section).filter(
                             ApiDocumentModel.offset == mapping_offset).all()
@@ -5331,23 +5341,25 @@ class ApiDocumentsMapping(Resource):
                 api_response.set_message(f"Unable to find the Document id {id}")
                 return api_response.return_not_found()
 
-            new_document_mapping_api = ApiDocumentModel(
+            new_document_mapping_root = ApiDocumentModel(
                 api, existing_document, mapping_section, mapping_offset, mapping_coverage, user
             )
 
-            dbi.session.add(new_document_mapping_api)
+            dbi.session.add(new_document_mapping_root)
+        new_document_mapping_root.root_id = root.id
+
         dbi.session.commit()  # TO have the id of the new document mapping
 
         # Add Notifications
         notification = (
-            f"{user.username} added document {new_document_mapping_api.document.id} "
+            f"{user.username} added document {new_document_mapping_root.document.id} "
             f"mapped to "
             f"{api.api} as part of the library {api.library}"
         )
         notifications = NotificationModel(
             api,
             NOTIFICATION_CATEGORY_NEW,
-            f"Document mapping {new_document_mapping_api.id} has been added",
+            f"Document mapping {new_document_mapping_root.id} has been added",
             notification,
             f"[{user.id}]",
             f"/mapping/{api.id}",
@@ -5355,7 +5367,7 @@ class ApiDocumentsMapping(Resource):
         dbi.session.add(notifications)
 
         dbi.session.commit()
-        ret = new_document_mapping_api.as_dict()
+        ret = new_document_mapping_root.as_dict()
         api_response.set_data(ret)
         return api_response.return_created()
 
@@ -5387,8 +5399,13 @@ class ApiDocumentsMapping(Resource):
 
         # check if api ...
         try:
-            document_mapping_api = (
-                dbi.session.query(ApiDocumentModel).filter(ApiDocumentModel.id == request_data["relation-id"]).one()
+            document_mapping_root = (
+                dbi.session.query(ApiDocumentModel)
+                .filter(
+                    ApiDocumentModel.id == request_data["relation-id"],
+                    ApiDocumentModel.api_id == api.id,
+                )
+                .one()
             )
         except NoResultFound:
             api_response.set_message(
@@ -5397,7 +5414,7 @@ class ApiDocumentsMapping(Resource):
             )
             return api_response.return_not_found()
 
-        document = document_mapping_api.document
+        document = document_mapping_root.document
 
         # Update only modified fields
         modified_d = False
@@ -5414,32 +5431,32 @@ class ApiDocumentsMapping(Resource):
             setattr(document, "edited_by_id", user.id)
 
         modified_da = False  # da: document mapping api
-        if request_data["section"] != document_mapping_api.section:
+        if request_data["section"] != document_mapping_root.section:
             modified_da = True
-            document_mapping_api.section = request_data["section"]
+            document_mapping_root.section = request_data["section"]
 
-        if request_data["offset"] != document_mapping_api.offset:
+        if request_data["offset"] != document_mapping_root.offset:
             modified_da = True
-            document_mapping_api.offset = request_data["offset"]
+            document_mapping_root.offset = request_data["offset"]
 
-        if request_data["coverage"] != document_mapping_api.coverage:
+        if request_data["coverage"] != document_mapping_root.coverage:
             modified_da = True
-            document_mapping_api.coverage = request_data["coverage"]
+            document_mapping_root.coverage = request_data["coverage"]
 
         if modified_da:
-            document_mapping_api.edited_by_id = user.id
+            document_mapping_root.edited_by_id = user.id
 
         if modified_da or modified_d:
             # Add Notifications
             notification = (
-                f"{user.username} modified document {document_mapping_api.document.id} "
+                f"{user.username} modified document {document_mapping_root.document.id} "
                 f"mapped to "
                 f"{api.api} as part of the library {api.library}"
             )
             notifications = NotificationModel(
                 api,
                 NOTIFICATION_CATEGORY_EDIT,
-                f"Document mapping {document_mapping_api.id} " f"has been modified",
+                f"Document mapping {document_mapping_root.id} " f"has been modified",
                 notification,
                 f"[{user.id}]",
                 f"/mapping/{api.id}",
@@ -5447,7 +5464,7 @@ class ApiDocumentsMapping(Resource):
             dbi.session.add(notifications)
 
         dbi.session.commit()
-        ret = document_mapping_api.as_dict()
+        ret = document_mapping_root.as_dict()
         api_response.set_data(ret)
         return api_response.return_ok()
 
@@ -5471,25 +5488,25 @@ class ApiDocumentsMapping(Resource):
             return api_response.return_bad_request_missing_fields()
 
         # check if api ...
-        document_mapping_api = (
+        document_mapping_root = (
             dbi.session.query(ApiDocumentModel).filter(ApiDocumentModel.id == request_data["relation-id"]).all()
         )
 
-        if len(document_mapping_api) != 1:
+        if len(document_mapping_root) != 1:
             api_response.set_message(f"Document mapping id {request_data['relation-id']} not found")
             return api_response.return_precondition_failed()
 
-        document_mapping_api = document_mapping_api[0]
+        document_mapping_root = document_mapping_root[0]
 
-        if document_mapping_api.api.id != api.id:
+        if document_mapping_root.api.id != api.id:
             api_response.set_message(
                 f"The Document mapping to Api id {request_data['relation-id']} "
                 "is not associated to the requested api"
             )
             return api_response.return_precondition_failed()
 
-        notification_d_id = document_mapping_api.document.id
-        dbi.session.delete(document_mapping_api)
+        notification_d_id = document_mapping_root.document.id
+        dbi.session.delete(document_mapping_root)
         dbi.session.commit()
 
         # Add Notifications
@@ -5558,6 +5575,13 @@ class ApiSwRequirementsMapping(Resource):
         coverage = request_data["coverage"]
         offset = request_data["offset"]
 
+        root, root_error = resolve_traceability_root_for_mapping(
+            dbi, api, request_data, request_data["section"], request_data["offset"],
+        )
+        if root_error:
+            api_response.set_message(root_error)
+            return api_response.return_conflict()
+
         if "id" not in request_data["sw-requirement"].keys():
             # Create a new one
             # `status` field should be skipped because a default is assigned in the model
@@ -5582,12 +5606,12 @@ class ApiSwRequirementsMapping(Resource):
 
             new_sw_requirement = SwRequirementModel(title, description, user)
 
-            new_sw_requirement_mapping_api = ApiSwRequirementModel(
+            new_sw_requirement_mapping_root = ApiSwRequirementModel(
                 api, new_sw_requirement, section, offset, coverage, user
             )
             notification_sr_title = title
             dbi.session.add(new_sw_requirement)
-            dbi.session.add(new_sw_requirement_mapping_api)
+            dbi.session.add(new_sw_requirement_mapping_root)
 
         else:
             # Re using existing sw requirement
@@ -5596,6 +5620,7 @@ class ApiSwRequirementsMapping(Resource):
             # Check for existing mapping
             existing_srs_mapping = dbi.session.query(ApiSwRequirementModel).filter(
                 ApiSwRequirementModel.api_id == api.id).filter(
+                    ApiSwRequirementModel.root_id == root.id).filter(
                     ApiSwRequirementModel.sw_requirement_id == id).filter(
                         ApiSwRequirementModel.section == section).filter(
                             ApiSwRequirementModel.offset == offset).all()
@@ -5615,10 +5640,12 @@ class ApiSwRequirementsMapping(Resource):
                 api_response.set_message(f"SW Requirement {id} not found")
                 return api_response.return_not_found()
 
-            new_sw_requirement_mapping_api = ApiSwRequirementModel(
+            new_sw_requirement_mapping_root = ApiSwRequirementModel(
                 api, existing_sw_requirement, section, offset, coverage, user
             )
-            dbi.session.add(new_sw_requirement_mapping_api)
+            dbi.session.add(new_sw_requirement_mapping_root)
+
+        new_sw_requirement_mapping_root.root_id = root.id
 
         dbi.session.commit()  # To have the id of the new added mapping
 
@@ -5631,12 +5658,12 @@ class ApiSwRequirementsMapping(Resource):
             f"{api.api} - Sw Requirement has been created",
             notification,
             f"[{user.id}]",
-            f"/mapping/{api.id}?asr={new_sw_requirement_mapping_api.id}&view=details",
+            f"/mapping/{api.id}?asr={new_sw_requirement_mapping_root.id}&view=details",
         )
         dbi.session.add(notifications)
         dbi.session.commit()
 
-        api_response.set_data(new_sw_requirement_mapping_api.as_dict())
+        api_response.set_data(new_sw_requirement_mapping_root.as_dict(db_session=dbi.session))
         return api_response.return_created()
 
     @api_response_decorator
@@ -5662,9 +5689,12 @@ class ApiSwRequirementsMapping(Resource):
             return api_response.return_bad_request_missing_fields()
 
         try:
-            sw_requirement_mapping_api = (
+            sw_requirement_mapping_root = (
                 dbi.session.query(ApiSwRequirementModel)
-                .filter(ApiSwRequirementModel.id == request_data["relation-id"])
+                .filter(
+                    ApiSwRequirementModel.id == request_data["relation-id"],
+                    ApiSwRequirementModel.api_id == api.id,
+                )
                 .one()
             )
         except NoResultFound:
@@ -5674,7 +5704,7 @@ class ApiSwRequirementsMapping(Resource):
             )
             return api_response.return_not_found()
 
-        sw_requirement = sw_requirement_mapping_api.sw_requirement
+        sw_requirement = sw_requirement_mapping_root.sw_requirement
 
         # Software Requirement: Update only modified fields
         modified_sr = False
@@ -5689,20 +5719,20 @@ class ApiSwRequirementsMapping(Resource):
 
         # Software Requirement Mapping: Update only modified fields
         modified_srm = False
-        if sw_requirement_mapping_api.section != request_data["section"]:
+        if sw_requirement_mapping_root.section != request_data["section"]:
             modified_srm = True
-            sw_requirement_mapping_api.section = request_data["section"]
+            sw_requirement_mapping_root.section = request_data["section"]
 
-        if sw_requirement_mapping_api.offset != request_data["offset"]:
+        if sw_requirement_mapping_root.offset != request_data["offset"]:
             modified_srm = True
-            sw_requirement_mapping_api.offset = request_data["offset"]
+            sw_requirement_mapping_root.offset = request_data["offset"]
 
-        if sw_requirement_mapping_api.coverage != int(request_data["coverage"]):
+        if sw_requirement_mapping_root.coverage != int(request_data["coverage"]):
             modified_srm = True
-            sw_requirement_mapping_api.coverage = int(request_data["coverage"])
+            sw_requirement_mapping_root.coverage = int(request_data["coverage"])
 
         if modified_srm:
-            sw_requirement_mapping_api.edited_by_id = user.id
+            sw_requirement_mapping_root.edited_by_id = user.id
 
         if modified_sr or modified_srm:
             # Add Notifications
@@ -5713,12 +5743,12 @@ class ApiSwRequirementsMapping(Resource):
                 f"{api.api} - Sw Requirement has been modified",
                 notification,
                 f"[{user.id}]",
-                f"/mapping/{api.id}?asr={sw_requirement_mapping_api.id}&view=details",
+                f"/mapping/{api.id}?asr={sw_requirement_mapping_root.id}&view=details",
             )
             dbi.session.add(notifications)
         dbi.session.commit()
 
-        api_response.set_data(sw_requirement_mapping_api.as_dict())
+        api_response.set_data(sw_requirement_mapping_root.as_dict())
         return api_response.return_ok()
 
     @api_response_decorator
@@ -5745,7 +5775,7 @@ class ApiSwRequirementsMapping(Resource):
 
         # check if api ...
         try:
-            sw_requirement_mapping_api = (
+            sw_requirement_mapping_root = (
                 dbi.session.query(ApiSwRequirementModel)
                 .filter(ApiSwRequirementModel.id == request_data["relation-id"])
                 .one()
@@ -5757,16 +5787,16 @@ class ApiSwRequirementsMapping(Resource):
             )
             return api_response.return_not_found()
 
-        if sw_requirement_mapping_api.api.id != api.id:
+        if sw_requirement_mapping_root.api.id != api.id:
             api_response.set_message(
                 f"The Sw Requirement mapping to Api id {request_data['relation-id']} "
                 "is not associated to the requested api"
             )
             return api_response.return_bad_request()
 
-        notification_sr_id = sw_requirement_mapping_api.sw_requirement.id
-        notification_sr_title = sw_requirement_mapping_api.sw_requirement.title
-        dbi.session.delete(sw_requirement_mapping_api)
+        notification_sr_id = sw_requirement_mapping_root.sw_requirement.id
+        notification_sr_title = sw_requirement_mapping_root.sw_requirement.title
+        dbi.session.delete(sw_requirement_mapping_root)
         dbi.session.commit()
 
         # Add Notifications
@@ -6363,11 +6393,11 @@ class TestCaseLocalFileImplementation(Resource):
 
             # check the parent api is the expected one
             # if the test-specification is mapped to an api, check the parent api is the expected one
-            if test_case_mapping.test_specification_mapping_api_id:
+            if test_case_mapping.test_specification_mapping_root_id:
                 try:
                     parent_api = (
                         dbi.session.query(ApiTestSpecificationModel)
-                        .filter(ApiTestSpecificationModel.id == test_case_mapping.test_specification_mapping_api_id)
+                        .filter(ApiTestSpecificationModel.id == test_case_mapping.test_specification_mapping_root_id)
                         .one()
                     )
                 except NoResultFound:
@@ -6453,7 +6483,7 @@ class SwRequirementSwRequirementsMapping(Resource):
 
         query = dbi.session.query(SwRequirementSwRequirementModel)
         if request_data["relation-to"] == "api":
-            query = query.filter(SwRequirementSwRequirementModel.sw_requirement_mapping_api_id
+            query = query.filter(SwRequirementSwRequirementModel.sw_requirement_mapping_root_id
                                  == request_data["relation-id"])
         elif request_data["relation-to"] == "sw-requirement":
             query = query.filter(SwRequirementSwRequirementModel.sw_requirement_mapping_sw_requirement_id
@@ -6585,7 +6615,7 @@ class SwRequirementSwRequirementsMapping(Resource):
 
             # Check for existing mapping
             existing_srs_mapping = dbi.session.query(SwRequirementSwRequirementModel).filter(
-                SwRequirementSwRequirementModel.sw_requirement_mapping_api_id == relation_id).filter(
+                SwRequirementSwRequirementModel.sw_requirement_mapping_root_id == relation_id).filter(
                     SwRequirementSwRequirementModel.sw_requirement_id == sw_requirement_id).all()
             if existing_srs_mapping:
                 api_response.set_message(
@@ -6734,10 +6764,10 @@ class SwRequirementSwRequirementsMapping(Resource):
             return api_response.return_not_found()
 
         # Check SwRequirementSwRequirementModel refers to the same api defined in api-id
-        if sr_mapping_sr.sw_requirement_mapping_api:
+        if sr_mapping_sr.sw_requirement_mapping_root:
             try:
                 parent_mapping = dbi.session.query(ApiSwRequirementModel).filter(
-                    ApiSwRequirementModel.id == sr_mapping_sr.sw_requirement_mapping_api_id
+                    ApiSwRequirementModel.id == sr_mapping_sr.sw_requirement_mapping_root_id
                 ).one()
             except NoResultFound:
                 api_response.set_message("Parent mapping not found")
@@ -6816,7 +6846,7 @@ class SwRequirementTestSpecificationsMapping(Resource):
         if relation_to == 'api':
             ret = (
                 dbi.session.query(SwRequirementTestSpecificationModel)
-                .filter(SwRequirementTestSpecificationModel.sw_requirement_mapping_api_id == relation_id).all()
+                .filter(SwRequirementTestSpecificationModel.sw_requirement_mapping_root_id == relation_id).all()
             )
         elif relation_to == "sw-requirement":
             ret = (
@@ -6917,7 +6947,7 @@ class SwRequirementTestSpecificationsMapping(Resource):
 
         if relation_to == "api":
             api_sr = relation_to_item
-            mapping_id_field = "sw_requirement_mapping_api_id"
+            mapping_id_field = "sw_requirement_mapping_root_id"
         elif relation_to == "sw-requirement":
             sr_sr = relation_to_item
             mapping_id_field = "sw_requirement_mapping_sw_requirement_id"
@@ -7184,7 +7214,7 @@ class SwRequirementTestCasesMapping(Resource):
         if relation_to == 'api':
             ret = (
                 dbi.session.query(SwRequirementTestCaseModel)
-                .filter(SwRequirementTestCaseModel.sw_requirement_mapping_api_id == relation_id).all()
+                .filter(SwRequirementTestCaseModel.sw_requirement_mapping_root_id == relation_id).all()
             )
         elif relation_to == "sw-requirement":
             ret = (
@@ -7268,7 +7298,7 @@ class SwRequirementTestCasesMapping(Resource):
 
         if relation_to == "api":
             api_sr = relation_to_item
-            mapping_id_field = "sw_requirement_mapping_api_id"
+            mapping_id_field = "sw_requirement_mapping_root_id"
         elif relation_to == "sw-requirement":
             sr_sr = relation_to_item
             mapping_id_field = "sw_requirement_mapping_sw_requirement_id"
@@ -7574,7 +7604,7 @@ class TestSpecificationTestCasesMapping(Resource):
         if relation_to == 'api':
             ret = (
                 dbi.session.query(TestSpecificationTestCaseModel)
-                .filter(TestSpecificationTestCaseModel.test_specification_mapping_api_id == relation_id).all()
+                .filter(TestSpecificationTestCaseModel.test_specification_mapping_root_id == relation_id).all()
             )
         elif relation_to == "sw-requirement":
             ret = (
@@ -7643,7 +7673,7 @@ class TestSpecificationTestCasesMapping(Resource):
         if request_data["relation-to"] == "api":
             api_ts = relation_to_item
             api = api_ts.api
-            mapping_id_field = "test_specification_mapping_api_id"
+            mapping_id_field = "test_specification_mapping_root_id"
         elif request_data["relation-to"] == "sw-requirement":
             sr_ts = relation_to_item
             api = get_api_from_indirect_sw_requirement_mapping(sr_ts, dbi.session)
@@ -7934,7 +7964,7 @@ class DocumentDocumentMapping(Resource):
 
         query = dbi.session.query(DocumentDocumentModel)
         if request_data["relation-to"] == "api":
-            query = query.filter(DocumentDocumentModel.document_mapping_api_id
+            query = query.filter(DocumentDocumentModel.document_mapping_root_id
                                  == request_data["relation-id"])
         elif request_data["relation-to"] == "document":
             query = query.filter(DocumentDocumentModel.document_mapping_document_id
@@ -8075,7 +8105,7 @@ class DocumentDocumentMapping(Resource):
 
             # Check for existing mapping
             existing_docs_mapping = dbi.session.query(DocumentDocumentModel).filter(
-                DocumentDocumentModel.document_mapping_api_id == relation_id).filter(
+                DocumentDocumentModel.document_mapping_root_id == relation_id).filter(
                     DocumentDocumentModel.document_id == document_id).all()
             if existing_docs_mapping:
                 api_response.set_message(
@@ -8224,10 +8254,10 @@ class DocumentDocumentMapping(Resource):
             return api_response.return_not_found()
 
         # Check DocumentDocumentModel refers to the same api defined in api-id
-        if doc_mapping_doc.document_mapping_api:
+        if doc_mapping_doc.document_mapping_root:
             try:
                 parent_mapping = dbi.session.query(ApiDocumentModel).filter(
-                    ApiDocumentModel.id == doc_mapping_doc.document_mapping_api_id
+                    ApiDocumentModel.id == doc_mapping_doc.document_mapping_root_id
                 ).one()
             except NoResultFound:
                 api_response.set_message("Parent mapping not found")
@@ -9046,7 +9076,6 @@ class UserApis(Resource):
         ret = []
         for current_api in apis:
             current_api_dict = current_api.as_dict()
-            del current_api_dict["raw_specification_url"]
             del current_api_dict["category"]
             del current_api_dict["checksum"]
             del current_api_dict["default_view"]
@@ -12427,6 +12456,1177 @@ class CustomActions(Resource):
         return api_response.return_ok()
 
 
+def get_root_traceability_sections(dbi, api, selected_root_id=None):
+    """Build the traceability matrix independently for each configured root.
+
+    Components without roots remain empty until a root is configured.
+    """
+    root_query = dbi.session.query(TraceabilityRootModel).filter(
+        TraceabilityRootModel.api_id == api.id
+    )
+    if selected_root_id not in (None, ""):
+        root_query = root_query.filter(TraceabilityRootModel.id == selected_root_id)
+    roots = root_query.order_by(
+        TraceabilityRootModel.order_index, TraceabilityRootModel.id
+    ).all()
+    result_roots = []
+    sections_by_root = {}
+    unmapped_by_root = {}
+    stale_snippets_by_root = {}
+    weighted_coverage = 0.0
+    total_weight = 0
+
+    mapping_specs = (
+        (ApiSwRequirementModel, _SRs),
+        (ApiTestSpecificationModel, _TSs),
+        (ApiTestCaseModel, _TCs),
+        (ApiJustificationModel, _Js),
+        (ApiDocumentModel, _Ds),
+    )
+
+    for root in roots:
+        root_id = root.id
+        root_type = root.work_item_type
+        root_item = root.resolve_work_item(dbi.session)
+
+        if root_type == "document":
+            specification = get_api_specification(root_item.get("url", "")) if root_item else None
+            root_data = root.as_dict(dbi.session)
+        else:
+            # A non-document root is represented by one synthetic unit-length section.
+            specification = "\u200b" if root_item is not None else None
+            root_data = root.as_dict(dbi.session)
+
+        root_data["text_load_status"] = (
+            "not_applicable" if root_type != "document" else "loaded" if specification is not None else "unavailable"
+        )
+        root_data["weight"] = max(len(specification or ""), 1)
+        root_data["coverage"] = 0
+        result_roots.append(root_data)
+        root_key = str(root_id)
+        if specification is None:
+            sections_by_root[root_key] = []
+            unmapped_by_root[root_key] = []
+            stale_snippets_by_root[root_key] = []
+            total_weight += 1
+            continue
+
+        mapping = {_A: api.as_dict(), _SRs: [], _TSs: [], _TCs: [], _Js: [], _Ds: []}
+        for mapping_model, mapping_key in mapping_specs:
+            query = dbi.session.query(mapping_model).filter(mapping_model.api_id == api.id)
+            if root_id is None:
+                query = query.filter(mapping_model.root_id.is_(None))
+            else:
+                query = query.filter(mapping_model.root_id == root_id)
+            rows = query.order_by(mapping_model.offset.asc()).all()
+            for row in rows:
+                row_data = row.as_dict(db_session=dbi.session)
+                if root_type != "document":
+                    row_data["section"] = "\u200b"
+                    row_data["offset"] = 0
+                    row_data["match"] = True
+                else:
+                    offset = row_data["offset"]
+                    section = row_data["section"]
+                    row_data["match"] = (
+                        offset >= 0 and specification[offset:offset + len(section)] == section
+                    )
+                mapping[mapping_key].append(row_data)
+
+        snippets = []
+        stale_snippets = []
+        if root_type == "document":
+            for item in dbi.session.query(TraceabilitySnippetModel).filter(
+                TraceabilitySnippetModel.root_id == root.id
+            ).order_by(TraceabilitySnippetModel.offset, TraceabilitySnippetModel.id).all():
+                snippet_data = item.as_dict(dbi.session)
+                snippet_data["match"] = (
+                    specification[item.offset:item.offset + len(item.section)] == item.section
+                )
+                if snippet_data["match"]:
+                    snippets.append(snippet_data)
+                else:
+                    stale_snippets.append(snippet_data)
+
+        mapped_sections = get_split_sections(
+            specification, mapping, [_SR, _TS, _TC, _J, _D], snippets
+        )
+        unmapped_sections = []
+        for mapping_key in (_SRs, _TSs, _TCs, _Js, _Ds):
+            unmapped_sections.extend([item for item in mapping[mapping_key] if not item["match"]])
+
+        for mapped_section in mapped_sections:
+            mapped_section["root_id"] = root_id
+            mapped_section["root"] = root_data
+            for index, document_mapping in enumerate(mapped_section[_Ds]):
+                mapped_section[_Ds][index] = get_document_children(dbi, document_mapping)
+            for test_specification_mapping in mapped_section[_TSs]:
+                children = dbi.session.query(TestSpecificationTestCaseModel).filter(
+                    TestSpecificationTestCaseModel.test_specification_mapping_root_id ==
+                    test_specification_mapping["relation_id"]
+                ).all()
+                test_specification_mapping[_TS][_TCs] = [
+                    get_dict_without_keys(child.as_dict(db_session=dbi.session), ["api", "section", "offset"])
+                    for child in children
+                ]
+            for index, requirement_mapping in enumerate(mapped_section[_SRs]):
+                mapped_section[_SRs][index] = get_sw_requirement_children(dbi, requirement_mapping)
+
+        root_weight = max(len(specification), 1)
+        root_coverage = sum(
+            section["covered"] * len(section["section"]) for section in mapped_sections
+        )
+        root_data["coverage"] = round(root_coverage / root_weight, 2)
+        weighted_coverage += root_coverage
+        total_weight += root_weight
+        sections_by_root[root_key] = mapped_sections
+        unmapped_by_root[root_key] = unmapped_sections
+        stale_snippets_by_root[root_key] = stale_snippets
+
+    for root_data in result_roots:
+        root_data["coverage_contribution"] = (
+            round(root_data["weight"] / total_weight * 100, 2) if total_weight else 0
+        )
+
+    return {
+        "roots": result_roots,
+        "sections": sections_by_root,
+        "unmapped": unmapped_by_root,
+        "stale_snippets": stale_snippets_by_root,
+        "total_coverage": round(weighted_coverage / total_weight, 2) if total_weight else 0,
+    }
+
+
+def root_view_matrix(dbi, api, selected_root_id=None, view=None):
+    """Keep component coverage global while filtering displayed roots and types."""
+    matrix = get_root_traceability_sections(dbi, api)
+    normalized = str(view or "").replace("-", "_")
+    common = {_Js, _Ds}
+    visible = {
+        _SRs: {_SRs} | common, _TSs: {_TSs} | common, _TCs: {_TCs} | common,
+        _Js: {_Js}, _Ds: {_Ds}, "specifications": set(),
+    }.get(normalized)
+    if visible is not None:
+        for root in matrix["roots"]:
+            key = str(root["id"])
+            original_sections = matrix["sections"][key]
+            if not original_sections:
+                continue
+            specification = "".join(section["section"] for section in sorted(
+                original_sections, key=lambda section: section["offset"]))
+            mappings = {kind: {} for kind in (_SRs, _TSs, _TCs, _Js, _Ds)}
+            snippets = {}
+            for section in original_sections:
+                for kind in visible:
+                    for mapping in section.get(kind, []):
+                        mappings[kind][mapping["relation_id"]] = mapping
+                for snippet in section.get("snippets", []):
+                    snippets[snippet["id"]] = snippet
+            sections = get_split_sections(
+                specification, {kind: list(rows.values()) for kind, rows in mappings.items()},
+                [_SR, _TS, _TC, _J, _D], list(snippets.values()),
+            )
+            for section in sections:
+                section["root_id"] = root["id"]
+                section["root"] = root
+            matrix["sections"][key] = sections
+            matrix["unmapped"][key] = [
+                row for row in matrix["unmapped"][key]
+                if any(kind[:-1] in row for kind in visible)
+            ]
+    if selected_root_id not in (None, ""):
+        key = str(selected_root_id)
+        matrix["roots"] = [root for root in matrix["roots"] if str(root["id"]) == key]
+        for field in ("sections", "unmapped", "stale_snippets"):
+            matrix[field] = {root_key: value for root_key, value in matrix[field].items() if root_key == key}
+    return matrix
+
+
+class RootTraceabilityMapping(Resource):
+    route = "/mapping/root/specifications"
+
+    @api_response_decorator
+    @check_api_user_read_permission
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        for field in ("root-id", "snippet-id"):
+            if field in args:
+                try:
+                    traceability_integer(args[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        matrix = root_view_matrix(dbi, api, args.get("root-id"), args.get("mapping-view"))
+        if args.get("root-id") and not matrix["roots"]:
+            return api_response.return_not_found()
+        api_response.set_data(matrix)
+        return api_response.return_ok()
+
+
+def traceability_integer(value, minimum=0):
+    """Reject booleans, fractions and coercions at the root API boundary."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError("Expected an integer")
+    if not str(value).isdigit() or int(value) < minimum:
+        raise ValueError("Integer outside allowed range")
+    return int(value)
+
+
+@app.before_request
+def enforce_direct_mapping_context():
+    models = {
+        "/mapping/api/sw-requirements": ApiSwRequirementModel,
+        "/mapping/api/test-specifications": ApiTestSpecificationModel,
+        "/mapping/api/test-cases": ApiTestCaseModel,
+        "/mapping/api/documents": ApiDocumentModel,
+        "/mapping/api/justifications": ApiJustificationModel,
+    }
+    model = models.get(request.path)
+    if model is None or request.method not in ("PUT", "DELETE"):
+        return None
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get("root-id") in (None, ""):
+        return None
+    # Existing resource decorators retain their authentication and missing-ID
+    # response contracts. This additional guard validates native root context.
+    dbi = get_db()
+    component = get_api_from_request(data, dbi.session)
+    user = get_active_user_from_request(data, dbi.session)
+    if component is None or not isinstance(user, UserModel):
+        return None
+    if user.role not in USER_ROLES_WRITE_PERMISSIONS or "w" not in get_api_user_permissions(
+        component, user, dbi.session
+    ):
+        return None
+    try:
+        selected_root = traceability_integer(data["root-id"], 1)
+    except (TypeError, ValueError):
+        return {"message": "root-id must be a positive integer"}, 400
+    relation_id = parse_int(data.get("relation-id"))
+    if not relation_id or relation_id < 1:
+        return None
+    mapping = dbi.session.query(model).filter(
+        model.id == relation_id, model.api_id == component.id
+    ).first()
+    if mapping is not None and mapping.root_id != selected_root:
+        return {"message": "Select the mapping's root; remove and recreate the association to move it"}, 409
+    return None
+
+
+@app.before_request
+def validate_root_request_inputs():
+    if request.method not in ("GET", "POST", "PUT", "DELETE"):
+        return None
+    if not (request.path.startswith("/mapping/roots") or request.path.startswith("/mapping/root/")
+            or request.path == "/work-items/history"):
+        return None
+    data = request.args if request.method == "GET" else request.get_json(silent=True)
+    if not hasattr(data, "get"):
+        return {"message": "A JSON object is required"}, 400
+    for field in ("api-id", "root-id", "snippet-id", "work-item-id"):
+        if field in data:
+            try:
+                traceability_integer(data[field], 1)
+            except (TypeError, ValueError):
+                return {"message": field + " must be a positive integer"}, 400
+    for field in ("offset", "order-index"):
+        if field in data:
+            try:
+                traceability_integer(data[field])
+            except (TypeError, ValueError):
+                return {"message": field + " must be a non-negative integer"}, 400
+    if data.get("work-item-version") not in (None, "", "latest"):
+        try:
+            traceability_integer(data["work-item-version"], 1)
+        except (TypeError, ValueError):
+            return {"message": "work-item-version must be latest or a positive revision"}, 400
+    return None
+
+
+class RootWorkItemSearch(Resource):
+    route = "/mapping/roots/work-items"
+
+    @api_response_decorator
+    @check_api_user_read_permission
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        item_type = str(args.get("work-item-type", "")).replace("-", "_")
+        try:
+            model, _ = TraceabilityRootModel._models(item_type)
+        except ValueError:
+            return api_response.return_bad_request()
+        term = str(args.get("search", "")).strip().lower()
+        if len(term) > 200:
+            return api_response.return_bad_request()
+        query = dbi.session.query(model)
+        if term:
+            from sqlalchemy import or_, cast, String
+            fields = [model.id] + [getattr(model, key)
+                                   for key in ("title", "description", "api") if hasattr(model, key)]
+            escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            query = query.filter(or_(*[
+                cast(field, String).ilike("%" + escaped + "%", escape="\\") for field in fields
+            ]))
+        candidates = []
+        for item in query.order_by(model.id.desc()).yield_per(50):
+            if item_type == "api" and "r" not in get_api_user_permissions(item, user, dbi.session):
+                continue
+            title = getattr(item, "title", getattr(item, "api", getattr(item, "description", ""))) or ""
+            candidates.append({"id": item.id, "title": title, "description": getattr(item, "description", "") or ""})
+            if len(candidates) == 50:
+                break
+        api_response.set_data(candidates)
+        return api_response.return_ok()
+
+
+class TraceabilityRoots(Resource):
+    """Manage the ordered work-item roots for an API's traceability matrix."""
+    route = "/mapping/roots"
+
+    @api_response_decorator
+    @check_api_user_read_permission
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        roots = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.api_id == api.id
+        ).order_by(TraceabilityRootModel.order_index, TraceabilityRootModel.id).all()
+        matrix = get_root_traceability_sections(dbi, api)
+        configured = {root.id for root in roots}
+        api_response.set_data([root for root in matrix["roots"] if root["id"] in configured])
+        return api_response.return_ok()
+
+    @api_response_decorator
+    @check_api_user_write_permission
+    def post(self, api: ApiModel = None, user: UserModel = None,
+             dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        for field in ("root-id", "snippet-id"):
+            if field in data:
+                try:
+                    traceability_integer(data[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        dbi.session.query(ApiModel).filter_by(id=api.id).with_for_update().one()
+        work_item_type = str(data.get("work-item-type", "")).strip().replace("-", "_")
+        try:
+            if "order-index" in data:
+                traceability_integer(data["order-index"])
+        except (TypeError, ValueError):
+            api_response.set_message("order-index must be a non-negative integer")
+            return api_response.return_bad_request()
+        work_item_id = data.get("work-item-id")
+        work_item_version = data.get("work-item-version")
+        if work_item_type not in {"document", "justification", "sw_requirement",
+                                  "test_specification", "test_case"}:
+            api_response.set_message("Unsupported work-item-type")
+            return api_response.return_bad_request()
+        if work_item_version not in (None, "", "latest"):
+            try:
+                work_item_version = traceability_integer(work_item_version, 1)
+                if work_item_version < 1:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                api_response.set_message("work-item-version must be latest or a positive revision")
+                return api_response.return_bad_request()
+        else:
+            work_item_version = None
+
+        try:
+            model, history_model = TraceabilityRootModel._models(work_item_type)
+        except ValueError:
+            api_response.set_message("Unsupported work-item-type")
+            return api_response.return_bad_request()
+
+        # A new text document may be created inline when it is first selected as a root.
+        if work_item_id in (None, "") and work_item_type == "document":
+            document_data = data.get("work-item")
+            if not isinstance(document_data, dict):
+                api_response.set_message("work-item-id or a document work-item payload is required")
+                return api_response.return_bad_request()
+            required_document_fields = ("title", "description", "document-type", "spdx-relation", "url")
+            if any(not isinstance(document_data.get(field), str) for field in required_document_fields):
+                api_response.set_message(
+                    "The new document requires title, description, document-type, spdx-relation and url")
+                return api_response.return_bad_request()
+            if not document_data["title"].strip() or not document_data["url"].strip():
+                api_response.set_message("Document title and URL must not be empty")
+                return api_response.return_bad_request()
+            if document_data["document-type"] != "file":
+                api_response.set_message("A text root document must use document-type=file")
+                return api_response.return_bad_request()
+            if not isinstance(document_data.get("section", ""), str):
+                return api_response.return_bad_request()
+            try:
+                document_offset = traceability_integer(document_data.get("offset", 0))
+            except (TypeError, ValueError):
+                return api_response.return_bad_request()
+            if document_offset is None or document_offset < 0:
+                api_response.set_message("document offset must be a non-negative integer")
+                return api_response.return_bad_request()
+            document = DocumentModel(
+                document_data["title"], document_data["description"],
+                document_data["document-type"], document_data["spdx-relation"],
+                document_data["url"], document_data.get("section", ""),
+                document_offset, 0, user,
+            )
+            dbi.session.add(document)
+            dbi.session.flush()
+            work_item_id = document.id
+        else:
+            try:
+                work_item_id = traceability_integer(work_item_id, 1)
+                if work_item_id <= 0:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                api_response.set_message("work-item-id must be positive")
+                return api_response.return_bad_request()
+        item = dbi.session.query(model).filter(model.id == work_item_id).first()
+        if item is None:
+            api_response.set_message("The requested work item does not exist")
+            return api_response.return_not_found()
+        if work_item_version is not None and dbi.session.query(history_model).filter(
+            history_model.id == work_item_id,
+            history_model.version == work_item_version,
+        ).first() is None:
+            dbi.session.rollback()
+            api_response.set_message("The requested work-item revision does not exist")
+            return api_response.return_bad_request()
+
+        duplicate = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.api_id == api.id,
+            TraceabilityRootModel.work_item_type == work_item_type,
+            TraceabilityRootModel.work_item_id == work_item_id,
+            TraceabilityRootModel.work_item_version == work_item_version,
+        ).first()
+        if duplicate is not None:
+            api_response.set_message("This work-item revision is already a traceability root")
+            return api_response.return_conflict()
+
+        order_index = data.get("order-index")
+        try:
+            order_index = traceability_integer(order_index) if order_index is not None else dbi.session.query(
+                TraceabilityRootModel).filter(TraceabilityRootModel.api_id == api.id).count()
+            if order_index < 0:
+                raise ValueError()
+        except (TypeError, ValueError):
+            api_response.set_message("order-index must be a non-negative integer")
+            return api_response.return_bad_request()
+
+        root = TraceabilityRootModel(
+            api_id=api.id, work_item_type=work_item_type,
+            work_item_id=work_item_id, work_item_version=work_item_version,
+            order_index=order_index,
+        )
+        dbi.session.add(root)
+        dbi.session.commit()
+        api_response.set_data(root.as_dict(dbi.session))
+        return api_response.return_created()
+
+    @api_response_decorator
+    @check_api_user_write_permission
+    def put(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        for field in ("root-id", "snippet-id"):
+            if field in data:
+                try:
+                    traceability_integer(data[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        dbi.session.query(ApiModel).filter_by(id=api.id).with_for_update().one()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == data.get("root-id"),
+            TraceabilityRootModel.api_id == api.id,
+        ).with_for_update().first()
+        if root is None:
+            return api_response.return_not_found()
+        if "work-item-version" in data:
+            version = data.get("work-item-version")
+            if version in (None, "", "latest"):
+                version = None
+            else:
+                try:
+                    version = traceability_integer(version, 1)
+                    if version < 1:
+                        raise ValueError()
+                except (TypeError, ValueError):
+                    api_response.set_message("work-item-version must be latest or a positive revision")
+                    return api_response.return_bad_request()
+                _, history_model = TraceabilityRootModel._models(root.work_item_type)
+                if dbi.session.query(history_model).filter(
+                    history_model.id == root.work_item_id,
+                    history_model.version == version,
+                ).first() is None:
+                    api_response.set_message("The requested work-item revision does not exist")
+                    return api_response.return_bad_request()
+            duplicate = dbi.session.query(TraceabilityRootModel.id).filter(
+                TraceabilityRootModel.api_id == api.id,
+                TraceabilityRootModel.work_item_type == root.work_item_type,
+                TraceabilityRootModel.work_item_id == root.work_item_id,
+                TraceabilityRootModel.work_item_version == version,
+                TraceabilityRootModel.id != root.id,
+            ).first()
+            if duplicate is not None:
+                api_response.set_message("This work-item revision is already a traceability root")
+                return api_response.return_conflict()
+            root.work_item_version = version
+        if "order-index" in data:
+            try:
+                root.order_index = traceability_integer(data["order-index"])
+                if root.order_index < 0:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                api_response.set_message("order-index must be a non-negative integer")
+                return api_response.return_bad_request()
+        dbi.session.commit()
+        api_response.set_data(root.as_dict(dbi.session))
+        return api_response.return_ok()
+
+    @api_response_decorator
+    @check_api_user_write_permission
+    def delete(self, api: ApiModel = None, user: UserModel = None,
+               dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        for field in ("root-id", "snippet-id"):
+            if field in data:
+                try:
+                    traceability_integer(data[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == data.get("root-id"),
+            TraceabilityRootModel.api_id == api.id,
+        ).with_for_update().first()
+        if root is None:
+            return api_response.return_not_found()
+        mapping_models = (
+            ApiSwRequirementModel, ApiTestSpecificationModel, ApiTestCaseModel,
+            ApiJustificationModel, ApiDocumentModel,
+        )
+        for mapping_model in mapping_models:
+            if dbi.session.query(mapping_model.id).filter(
+                mapping_model.root_id == root.id
+            ).first() is not None:
+                api_response.set_message("A traceability root referenced by mappings cannot be deleted")
+                return api_response.return_conflict()
+        for snippet in dbi.session.query(TraceabilitySnippetModel).filter(
+            TraceabilitySnippetModel.root_id == root.id
+        ).all():
+            dbi.session.delete(snippet)
+        dbi.session.delete(root)
+        dbi.session.commit()
+        return api_response.return_ok()
+
+
+class WorkItemHistory(Resource):
+    """List the available revisions for a root's version picker."""
+    route = "/work-items/history"
+
+    @api_response_decorator
+    @check_api_user_read_permission
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        for field in ("root-id", "snippet-id"):
+            if field in args:
+                try:
+                    traceability_integer(args[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        work_item_type = str(args.get("work_item_type", args.get("work-item-type", ""))).strip().replace("-", "_")
+        work_item_id = parse_int(args.get("id"))
+        if work_item_id is None or work_item_id < 1:
+            api_response.set_message("id must be a positive integer")
+            return api_response.return_bad_request()
+        try:
+            _, history_model = TraceabilityRootModel._models(work_item_type)
+        except ValueError:
+            api_response.set_message("Unsupported work_item_type")
+            return api_response.return_bad_request()
+        rows = dbi.session.query(history_model).filter(
+            history_model.id == work_item_id
+        ).order_by(history_model.version.desc()).all()
+        result = []
+        for row in rows:
+            editor_id = getattr(row, "edited_by_id", getattr(row, "created_by_id", None))
+            editor = dbi.session.query(UserModel).filter(UserModel.id == editor_id).first() if editor_id else None
+            stamp = getattr(row, "updated_at", getattr(row, "created_at", None))
+            result.append({
+                "version": row.version,
+                "updated_at": stamp.strftime("%Y-%m-%d %H:%M") if stamp else None,
+                "edited_by": editor.username if editor else "",
+            })
+        api_response.set_data(result)
+        return api_response.return_ok()
+
+
+class TraceabilityRootSpecification(Resource):
+    route = "/mapping/roots/specification"
+
+    @api_response_decorator
+    @check_api_user_read_permission
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        for field in ("root-id", "snippet-id"):
+            if field in args:
+                try:
+                    traceability_integer(args[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == args.get("root-id"),
+            TraceabilityRootModel.api_id == api.id,
+        ).first()
+        if root is None:
+            return api_response.return_not_found()
+        if root.work_item_type != "document":
+            api_response.set_message("Only document roots have a text specification")
+            return api_response.return_bad_request()
+        item = root.resolve_work_item(dbi.session)
+        if item is None:
+            api_response.set_message("The selected document revision is unavailable")
+            return api_response.return_not_found()
+        specification = get_api_specification(item.get("url", ""))
+        if specification is None:
+            api_response.set_message("Unable to load the document text for this root")
+            return api_response.return_not_found()
+        api_response.set_data({
+            "root_id": root.id, "work_item_id": root.work_item_id,
+            "work_item_version": root.work_item_version,
+            "raw_specification": specification,
+        })
+        return api_response.return_ok()
+
+
+def is_valid_traceability_snippet(root, db_session, section, offset):
+    if not isinstance(section, str) or not section.strip() or offset < 0:
+        return False
+    item = root.resolve_work_item(db_session)
+    if item is None:
+        return False
+    specification = get_api_specification(item.get("url", ""))
+    if specification is None:
+        return False
+    return specification[offset:offset + len(section)] == section
+
+
+class TraceabilitySnippets(Resource):
+    route = "/mapping/roots/snippets"
+
+    @api_response_decorator
+    @check_api_user_read_permission
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        for field in ("root-id", "snippet-id"):
+            if field in args:
+                try:
+                    traceability_integer(args[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == args.get("root-id"),
+            TraceabilityRootModel.api_id == api.id,
+            TraceabilityRootModel.work_item_type == "document",
+        ).first()
+        if root is None:
+            return api_response.return_not_found()
+        item_data = root.resolve_work_item(dbi.session)
+        specification = get_api_specification(item_data.get("url", "")) if item_data else None
+        snippets = dbi.session.query(TraceabilitySnippetModel).filter(
+            TraceabilitySnippetModel.root_id == root.id
+        ).order_by(TraceabilitySnippetModel.offset, TraceabilitySnippetModel.id).all()
+        result = []
+        for item in snippets:
+            snippet_data = item.as_dict(dbi.session, full_data=True)
+            snippet_data["match"] = (
+                specification is not None and
+                specification[item.offset:item.offset + len(item.section)] == item.section
+            )
+            result.append(snippet_data)
+        api_response.set_data(result)
+        return api_response.return_ok()
+
+    @api_response_decorator
+    @check_api_user_write_permission
+    def post(self, api: ApiModel = None, user: UserModel = None,
+             dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        for field in ("root-id", "snippet-id"):
+            if field in data:
+                try:
+                    traceability_integer(data[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == data.get("root-id"),
+            TraceabilityRootModel.api_id == api.id,
+            TraceabilityRootModel.work_item_type == "document",
+        ).first()
+        if root is None:
+            return api_response.return_not_found()
+        section = data.get("section")
+        try:
+            offset = int(data.get("offset"))
+            if not isinstance(section, str) or not section.strip() or offset < 0:
+                raise ValueError()
+        except (TypeError, ValueError):
+            api_response.set_message("A non-empty section and a non-negative offset are required")
+            return api_response.return_bad_request()
+        if not is_valid_traceability_snippet(root, dbi.session, section, offset):
+            api_response.set_message("The snippet section does not match the selected document revision")
+            return api_response.return_conflict()
+        snippet = TraceabilitySnippetModel(api.id, root.id, section, offset, user)
+        dbi.session.add(snippet)
+        dbi.session.commit()
+        api_response.set_data(snippet.as_dict(dbi.session, full_data=True))
+        return api_response.return_created()
+
+    @api_response_decorator
+    @check_api_user_write_permission
+    def put(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        for field in ("root-id", "snippet-id"):
+            if field in data:
+                try:
+                    traceability_integer(data[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        snippet = dbi.session.query(TraceabilitySnippetModel).filter(
+            TraceabilitySnippetModel.id == data.get("snippet-id"),
+            TraceabilitySnippetModel.api_id == api.id,
+        ).first()
+        if snippet is None:
+            return api_response.return_not_found()
+        next_section = data.get("section", snippet.section)
+        try:
+            next_offset = int(data.get("offset", snippet.offset))
+            if not isinstance(next_section, str) or not next_section.strip() or next_offset < 0:
+                raise ValueError()
+        except (TypeError, ValueError):
+            api_response.set_message("A non-empty section and a non-negative offset are required")
+            return api_response.return_bad_request()
+        root = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.id == snippet.root_id,
+            TraceabilityRootModel.api_id == api.id,
+        ).first()
+        if root is None or not is_valid_traceability_snippet(root, dbi.session, next_section, next_offset):
+            api_response.set_message("The snippet section does not match the selected document revision")
+            return api_response.return_conflict()
+        snippet.section = next_section
+        snippet.offset = next_offset
+        snippet.edited_by = user
+        snippet.edited_by_id = user.id
+        snippet.updated_at = datetime.datetime.now()
+        dbi.session.commit()
+        api_response.set_data(snippet.as_dict(dbi.session, full_data=True))
+        return api_response.return_ok()
+
+    @api_response_decorator
+    @check_api_user_write_permission
+    def delete(self, api: ApiModel = None, user: UserModel = None,
+               dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        for field in ("root-id", "snippet-id"):
+            if field in data:
+                try:
+                    traceability_integer(data[field], 1)
+                except (TypeError, ValueError):
+                    api_response.set_message(field + " must be a positive integer")
+                    return api_response.return_bad_request()
+        snippet = dbi.session.query(TraceabilitySnippetModel).filter(
+            TraceabilitySnippetModel.id == data.get("snippet-id"),
+            TraceabilitySnippetModel.api_id == api.id,
+        ).first()
+        if snippet is None:
+            return api_response.return_not_found()
+        mapping_models = (
+            ApiSwRequirementModel, ApiTestSpecificationModel, ApiTestCaseModel,
+            ApiJustificationModel, ApiDocumentModel,
+        )
+        snippet_start = snippet.offset
+        snippet_end = snippet.offset + len(snippet.section)
+        for mapping_model in mapping_models:
+            for mapping in dbi.session.query(mapping_model).filter(
+                mapping_model.root_id == snippet.root_id
+            ).all():
+                mapping_start = mapping.offset
+                mapping_end = mapping.offset + len(mapping.section or "")
+                if mapping_start < snippet_end and mapping_end > snippet_start:
+                    api_response.set_message(
+                        "A snippet containing mapped work-item text cannot be deleted"
+                    )
+                    return api_response.return_conflict()
+        dbi.session.delete(snippet)
+        dbi.session.commit()
+        return api_response.return_ok()
+
+
+class SafetyAssertions(Resource):
+    route = "/safety-assertions"
+
+    @api_response_decorator
+    def get(self, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        dbi = get_db()
+        user = get_active_user_from_request(args, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        assertion_id = args.get("id")
+        query = dbi.session.query(SafetyAssertionModel)
+        if assertion_id is not None:
+            query = query.filter(SafetyAssertionModel.id == assertion_id)
+        values = [item.as_dict(full_data=True, db_session=dbi.session)
+                  for item in query.order_by(SafetyAssertionModel.id).all()]
+        api_response.set_data(values[0] if assertion_id is not None and values else
+                              (None if assertion_id is not None else values))
+        if assertion_id is not None and not values:
+            return api_response.return_not_found()
+        return api_response.return_ok()
+
+    @api_response_decorator
+    def post(self, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        dbi = get_db()
+        user = get_active_user_from_request(data, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        if user.role not in USER_ROLES_WRITE_PERMISSIONS:
+            return api_response.return_forbidden_write()
+        classification = data.get("classification", "")
+        rationale = data.get("rationale", "")
+        if not isinstance(classification, str) or not isinstance(rationale, str):
+            api_response.set_message("classification and rationale must be strings")
+            return api_response.return_bad_request()
+        classification, rationale = classification.strip(), rationale.strip()
+        if not classification or len(classification) > 64 or not rationale:
+            api_response.set_message("classification and rationale are required")
+            return api_response.return_bad_request()
+        item = SafetyAssertionModel(classification, rationale, user)
+        dbi.session.add(item)
+        dbi.session.commit()
+        api_response.set_data(item.as_dict(full_data=True, db_session=dbi.session))
+        return api_response.return_created()
+
+    @api_response_decorator
+    def put(self, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        dbi = get_db()
+        user = get_active_user_from_request(data, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        if user.role not in USER_ROLES_WRITE_PERMISSIONS:
+            return api_response.return_forbidden_write()
+        assertion_id = data.get("id")
+        item = dbi.session.query(SafetyAssertionModel).filter(
+            SafetyAssertionModel.id == assertion_id).first()
+        if item is None:
+            return api_response.return_not_found()
+        classification = data.get("classification", item.classification)
+        rationale = data.get("rationale", item.rationale)
+        if not isinstance(classification, str) or not isinstance(rationale, str):
+            api_response.set_message("classification and rationale must be strings")
+            return api_response.return_bad_request()
+        classification, rationale = classification.strip(), rationale.strip()
+        if not classification or len(classification) > 64 or not rationale:
+            api_response.set_message("classification and rationale cannot be empty")
+            return api_response.return_bad_request()
+        if classification != item.classification or rationale != item.rationale:
+            item.classification = classification
+            item.rationale = rationale
+            item.edited_by = user
+            item.edited_by_id = user.id
+            item.updated_at = datetime.datetime.now()
+            dbi.session.commit()
+        api_response.set_data(item.as_dict(full_data=True, db_session=dbi.session))
+        return api_response.return_ok()
+
+    @api_response_decorator
+    def delete(self, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        dbi = get_db()
+        user = get_active_user_from_request(data, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        if user.role not in USER_ROLES_WRITE_PERMISSIONS:
+            return api_response.return_forbidden_write()
+        item = dbi.session.query(SafetyAssertionModel).filter(
+            SafetyAssertionModel.id == data.get("id")).first()
+        if item is None:
+            return api_response.return_not_found()
+        if item.is_used(dbi.session):
+            api_response.set_message("A safety assertion linked to a work item cannot be deleted")
+            return api_response.return_conflict()
+        dbi.session.delete(item)
+        dbi.session.commit()
+        return api_response.return_ok()
+
+
+class SafetyAssertionUsage(Resource):
+    """Return assertion links for work items visible in one software component."""
+    route = "/safety-assertions/usage"
+
+    @api_response_decorator
+    @check_api_user_read_permission
+    def get(self, api: ApiModel = None, user: UserModel = None,
+            dbi: db_orm.DbInterface = None, api_response: ApiResponse = None):
+        targets = {("api", api.id)}
+        roots = dbi.session.query(TraceabilityRootModel).filter(
+            TraceabilityRootModel.api_id == api.id
+        ).all()
+        for root in roots:
+            targets.add((root.work_item_type.replace("_", "-"), root.work_item_id))
+
+        direct_mapping_types = (
+            (ApiSwRequirementModel, "sw-requirement", "sw_requirement_id"),
+            (ApiTestSpecificationModel, "test-specification", "test_specification_id"),
+            (ApiTestCaseModel, "test-case", "test_case_id"),
+            (ApiJustificationModel, "justification", "justification_id"),
+            (ApiDocumentModel, "document", "document_id"),
+        )
+        mapping_ids = {}
+        for mapping_model, work_item_type, id_field in direct_mapping_types:
+            rows = dbi.session.query(mapping_model).filter(
+                mapping_model.api_id == api.id
+            ).all()
+            mapping_ids[mapping_model] = {row.id for row in rows}
+            for row in rows:
+                targets.add((work_item_type, getattr(row, id_field)))
+
+        # Walk mapping identities rather than work-item identities: one reusable
+        # work item can participate in several independent component trees.
+        nested_mapping_types = (
+            (SwRequirementSwRequirementModel, "sw-requirement", "sw_requirement_id", (
+                ("sw_requirement_mapping_root_id", ApiSwRequirementModel),
+                ("sw_requirement_mapping_sw_requirement_id", SwRequirementSwRequirementModel),
+            )),
+            (SwRequirementTestSpecificationModel, "test-specification", "test_specification_id", (
+                ("sw_requirement_mapping_root_id", ApiSwRequirementModel),
+                ("sw_requirement_mapping_sw_requirement_id", SwRequirementSwRequirementModel),
+            )),
+            (SwRequirementTestCaseModel, "test-case", "test_case_id", (
+                ("sw_requirement_mapping_root_id", ApiSwRequirementModel),
+                ("sw_requirement_mapping_sw_requirement_id", SwRequirementSwRequirementModel),
+            )),
+            (TestSpecificationTestCaseModel, "test-case", "test_case_id", (
+                ("test_specification_mapping_root_id", ApiTestSpecificationModel),
+                ("test_specification_mapping_sw_requirement_id", SwRequirementTestSpecificationModel),
+            )),
+            (DocumentDocumentModel, "document", "document_id", (
+                ("document_mapping_root_id", ApiDocumentModel),
+                ("document_mapping_document_id", DocumentDocumentModel),
+            )),
+        )
+        changed = True
+        while changed:
+            changed = False
+            for mapping_model, work_item_type, id_field, parents in nested_mapping_types:
+                conditions = [
+                    getattr(mapping_model, field).in_(mapping_ids[parent])
+                    for field, parent in parents if mapping_ids.get(parent)
+                ]
+                if not conditions:
+                    continue
+                seen = mapping_ids.setdefault(mapping_model, set())
+                rows = dbi.session.query(mapping_model).filter(or_(*conditions)).all()
+                for row in rows:
+                    if row.id not in seen:
+                        seen.add(row.id)
+                        targets.add((work_item_type, getattr(row, id_field)))
+                        changed = True
+
+        links = dbi.session.query(SafetyAssertionWorkItemModel).order_by(
+            SafetyAssertionWorkItemModel.id
+        ).all()
+        result = []
+        for link in links:
+            key = (link.work_item_type.replace("_", "-"), link.work_item_id)
+            if key not in targets:
+                continue
+            assertion = dbi.session.query(SafetyAssertionHistoryModel).filter(
+                SafetyAssertionHistoryModel.assertion_id == link.safety_assertion_id,
+                SafetyAssertionHistoryModel.version == link.safety_assertion_version,
+            ).first()
+            if assertion is None:
+                continue
+            item = link.as_dict()
+            item["assertion_classification"] = assertion.classification
+            item["assertion_rationale"] = assertion.rationale
+            result.append(item)
+        api_response.set_data(result)
+        return api_response.return_ok()
+
+
+class SafetyAssertionHistory(Resource):
+    route = "/safety-assertions/<int:assertion_id>/history"
+
+    @api_response_decorator
+    def get(self, assertion_id: int, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        dbi = get_db()
+        user = get_active_user_from_request(args, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        assertion = dbi.session.query(SafetyAssertionModel).filter(
+            SafetyAssertionModel.id == assertion_id
+        ).first()
+        if assertion is None:
+            return api_response.return_not_found()
+        rows = dbi.session.query(SafetyAssertionHistoryModel).filter(
+            SafetyAssertionHistoryModel.assertion_id == assertion_id
+        ).order_by(SafetyAssertionHistoryModel.version.desc()).all()
+        api_response.set_data([{
+            "version": row.version,
+            "classification": row.classification,
+            "rationale": row.rationale,
+            "created_by": row.created_by.username,
+            "created_at": row.created_at.strftime("%Y-%m-%d %H:%M"),
+        } for row in rows])
+        return api_response.return_ok()
+
+
+class SafetyAssertionWorkItems(Resource):
+    route = "/safety-assertions/<int:assertion_id>/work-items"
+
+    @api_response_decorator
+    def get(self, assertion_id: int, api_response: ApiResponse = None):
+        args = get_query_string_args(request.args)
+        dbi = get_db()
+        user = get_active_user_from_request(args, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        assertion = dbi.session.query(SafetyAssertionModel).filter(
+            SafetyAssertionModel.id == assertion_id).first()
+        if assertion is None:
+            return api_response.return_not_found()
+        links = dbi.session.query(SafetyAssertionWorkItemModel).filter(
+            SafetyAssertionWorkItemModel.safety_assertion_id == assertion_id
+        ).order_by(SafetyAssertionWorkItemModel.created_at.desc()).all()
+        api_response.set_data([link.as_dict() for link in links])
+        return api_response.return_ok()
+
+    @api_response_decorator
+    def post(self, assertion_id: int, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        dbi = get_db()
+        user = get_active_user_from_request(data, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        if user.role not in USER_ROLES_WRITE_PERMISSIONS:
+            return api_response.return_forbidden_write()
+        assertion = dbi.session.query(SafetyAssertionModel).filter(
+            SafetyAssertionModel.id == assertion_id).first()
+        if assertion is None:
+            return api_response.return_not_found()
+        required = ("work_item_type", "work_item_id", "work_item_version")
+        if any(data.get(key) is None or str(data.get(key)).strip() == "" for key in required):
+            api_response.set_message("work_item_type, work_item_id and work_item_version are required")
+            return api_response.return_bad_request()
+        work_item_type = str(data["work_item_type"]).strip()
+        supported_types = {"api", "document", "justification", "sw-requirement",
+                           "test-specification", "test-case"}
+        if work_item_type not in supported_types:
+            api_response.set_message("Unsupported work_item_type")
+            return api_response.return_bad_request()
+        try:
+            work_item_id = int(data["work_item_id"])
+            if work_item_id <= 0:
+                raise ValueError()
+        except (TypeError, ValueError):
+            api_response.set_message("work_item_id must be a positive integer")
+            return api_response.return_bad_request()
+        work_item_models = {
+            "api": (ApiModel, ApiHistoryModel),
+            "document": (DocumentModel, DocumentHistoryModel),
+            "justification": (JustificationModel, JustificationHistoryModel),
+            "sw-requirement": (SwRequirementModel, SwRequirementHistoryModel),
+            "test-specification": (TestSpecificationModel, TestSpecificationHistoryModel),
+            "test-case": (TestCaseModel, TestCaseHistoryModel),
+        }
+        work_item_model, work_item_history_model = work_item_models[work_item_type]
+        work_item = dbi.session.query(work_item_model).filter(
+            work_item_model.id == work_item_id).first()
+        if work_item is None:
+            api_response.set_message("The requested work item does not exist")
+            return api_response.return_not_found()
+        work_item_version = str(data["work_item_version"]).strip()
+        try:
+            work_item_version_number = int(work_item_version)
+        except ValueError:
+            api_response.set_message("work_item_version must be a positive revision number")
+            return api_response.return_bad_request()
+        if work_item_version_number < 1 or dbi.session.query(work_item_history_model).filter(
+            work_item_history_model.id == work_item_id,
+            work_item_history_model.version == work_item_version_number,
+        ).first() is None:
+            api_response.set_message("The requested work-item revision does not exist")
+            return api_response.return_bad_request()
+        work_item_version = str(work_item_version_number)
+        version = data.get("safety_assertion_version", assertion.current_version(dbi.session))
+        if isinstance(version, bool) or not isinstance(version, (int, str)) or not str(version).isdigit():
+            api_response.set_message("safety_assertion_version must be a positive revision number")
+            return api_response.return_bad_request()
+        version = int(version)
+        if version < 1:
+            api_response.set_message("safety_assertion_version must be a positive revision number")
+            return api_response.return_bad_request()
+        if dbi.session.query(SafetyAssertionHistoryModel).filter(
+            SafetyAssertionHistoryModel.assertion_id == assertion_id,
+            SafetyAssertionHistoryModel.version == version
+        ).first() is None:
+            api_response.set_message("The requested assertion version does not exist")
+            return api_response.return_bad_request()
+        link = SafetyAssertionWorkItemModel(
+            safety_assertion_id=assertion_id,
+            safety_assertion_version=version,
+            work_item_type=work_item_type,
+            work_item_id=work_item_id,
+            work_item_version=work_item_version,
+            created_by_id=user.id,
+            created_by=user,
+        )
+        dbi.session.add(link)
+        try:
+            dbi.session.commit()
+        except IntegrityError:
+            dbi.session.rollback()
+            api_response.set_message("This assertion is already linked to that work-item revision")
+            return api_response.return_conflict()
+        api_response.set_data(link.as_dict())
+        return api_response.return_created()
+
+    @api_response_decorator
+    def delete(self, assertion_id: int, api_response: ApiResponse = None):
+        data = request.get_json(force=True) or {}
+        dbi = get_db()
+        user = get_active_user_from_request(data, dbi.session)
+        if not isinstance(user, UserModel):
+            return api_response.return_unauthorized()
+        if user.role not in USER_ROLES_WRITE_PERMISSIONS:
+            return api_response.return_forbidden_write()
+        link = dbi.session.query(SafetyAssertionWorkItemModel).filter(
+            SafetyAssertionWorkItemModel.id == data.get("id"),
+            SafetyAssertionWorkItemModel.safety_assertion_id == assertion_id,
+        ).first()
+        if link is None:
+            return api_response.return_not_found()
+        dbi.session.delete(link)
+        dbi.session.commit()
+        return api_response.return_ok()
+
+
 class Version(Resource):
     route = "/version"
 
@@ -12450,6 +13650,16 @@ api.add_resource(HTMLExportDownload, HTMLExportDownload.route)
 api.add_resource(Document, Document.route)
 api.add_resource(RemoteDocument, RemoteDocument.route)
 api.add_resource(Justification, Justification.route)
+api.add_resource(RootTraceabilityMapping, RootTraceabilityMapping.route)
+api.add_resource(TraceabilityRoots, TraceabilityRoots.route)
+api.add_resource(RootWorkItemSearch, RootWorkItemSearch.route)
+api.add_resource(WorkItemHistory, WorkItemHistory.route)
+api.add_resource(TraceabilityRootSpecification, TraceabilityRootSpecification.route)
+api.add_resource(TraceabilitySnippets, TraceabilitySnippets.route)
+api.add_resource(SafetyAssertionUsage, SafetyAssertionUsage.route)
+api.add_resource(SafetyAssertions, SafetyAssertions.route)
+api.add_resource(SafetyAssertionHistory, SafetyAssertionHistory.route)
+api.add_resource(SafetyAssertionWorkItems, SafetyAssertionWorkItems.route)
 api.add_resource(SwRequirement, SwRequirement.route)
 api.add_resource(TestSpecification, TestSpecification.route)
 api.add_resource(TestCase, TestCase.route)
@@ -12458,7 +13668,7 @@ api.add_resource(TestCaseLocalFileImplementation, TestCaseLocalFileImplementatio
 # Mapping
 # - Direct
 api.add_resource(ApiSpecificationsMapping, ApiSpecificationsMapping.route)
-api.add_resource(ApiDynamicViewMapping, ApiDynamicViewMapping.route)
+api.add_resource(ApiDynamicViewMapping, ApiDynamicViewMapping.route, "/mapping/root/dynamic-view")
 api.add_resource(ApiDocumentsMapping, ApiDocumentsMapping.route)
 api.add_resource(ApiJustificationsMapping, ApiJustificationsMapping.route)
 api.add_resource(ApiLastCoverage, ApiLastCoverage.route)

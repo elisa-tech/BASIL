@@ -42,58 +42,58 @@ from db.models.user import UserModel
 logger = logging.getLogger(__name__)
 
 
-def initialization(db_name='basil'):
+def initialization(db_name='basil', reset=True):
+    """Initialize atomically; only explicit test resets may drop tables."""
     logger.info(f"Database initialization: {db_name}")
-
     dbi = db_orm.DbInterface(db_name)
     try:
-        if db_name == 'test':
-            logger.info("Drop all tables")
-            Base.metadata.drop_all(bind=dbi.engine)
+        with dbi.session.begin():
+            # Serialize DDL and seed data before any table needs to exist.
+            # The transaction lock is released on commit or rollback.
+            dbi.session.execute(text("SELECT pg_advisory_xact_lock(543210, 1)"))
+            connection = dbi.session.connection()
+            if db_name == 'test' and reset:
+                logger.info("Drop all tables")
+                Base.metadata.drop_all(bind=connection)
+            logger.info("Creating all the tables")
+            Base.metadata.create_all(bind=connection)
+            admin_pwd = os.getenv('BASIL_ADMIN_PASSWORD', 'admin')
 
-        logger.info("Creating all the tables")
-        Base.metadata.create_all(bind=dbi.engine)
-    except Exception as e:
-        logger.error(f"Unable to run database create_all\n{e}")
+            admin_count = dbi.session.query(UserModel).filter(
+                UserModel.email == "admin").filter(
+                UserModel.role == 'ADMIN'
+            ).count()
+            if not admin_count:
+                logger.info("No admin users, creating the default one")
+                admin = UserModel("admin", "admin", admin_pwd, 'ADMIN')
+                dbi.session.add(admin)
 
-    admin_pwd = os.getenv('BASIL_ADMIN_PASSWORD', 'admin')
+            if db_name == 'test':
+                dummy_guest_count = dbi.session.query(UserModel).filter(
+                    UserModel.email == "dummy_guest").filter(
+                    UserModel.role == 'GUEST'
+                ).count()
+                if not dummy_guest_count:
+                    logger.info("Creating dummy_guest user with GUEST role")
+                    dummy_guest = UserModel("dummy_guest", "dummy_guest", "dummy_guest", "GUEST")
+                    dbi.session.add(dummy_guest)
 
-    # Prevent multiple workers write same entries
-    dbi.session.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
+                dummy_user_count = dbi.session.query(UserModel).filter(
+                    UserModel.email == "dummy_user").filter(
+                    UserModel.role == 'USER'
+                ).count()
+                if not dummy_user_count:
+                    logger.info("Creating dummy_user user with USER role")
+                    dummy_user = UserModel("dummy_user", "dummy_user", "dummy_user", "USER")
+                    dbi.session.add(dummy_user)
 
-    admin_count = dbi.session.query(UserModel).filter(
-        UserModel.email == "admin").filter(
-        UserModel.role == 'ADMIN'
-    ).count()
-    if not admin_count:
-        logger.info("No admin users, creating the default one")
-        admin = UserModel("admin", "admin", admin_pwd, 'ADMIN')
-        dbi.session.add(admin)
-
-    if db_name != 'test':
-        if 'BASIL_ADMIN_PASSWORD' in os.environ:
-            del os.environ['BASIL_ADMIN_PASSWORD']
-    else:
-        dummy_guest_count = dbi.session.query(UserModel).filter(
-            UserModel.email == "dummy_guest").filter(
-            UserModel.role == 'GUEST'
-        ).count()
-        if not dummy_guest_count:
-            logger.info("Creating dummy_guest user with GUEST role")
-            dummy_guest = UserModel("dummy_guest", "dummy_guest", "dummy_guest", "GUEST")
-            dbi.session.add(dummy_guest)
-
-        dummy_user_count = dbi.session.query(UserModel).filter(
-            UserModel.email == "dummy_user").filter(
-            UserModel.role == 'USER'
-        ).count()
-        if not dummy_user_count:
-            logger.info("Creating dummy_user user with USER role")
-            dummy_user = UserModel("dummy_user", "dummy_user", "dummy_user", "USER")
-            dbi.session.add(dummy_user)
-
-    dbi.session.commit()
-    dbi.close()
+        if db_name != 'test':
+            os.environ.pop('BASIL_ADMIN_PASSWORD', None)
+    except Exception:
+        logger.exception("Database initialization failed: %s", db_name)
+        raise
+    finally:
+        dbi.close()
 
 
 if __name__ == "__main__":

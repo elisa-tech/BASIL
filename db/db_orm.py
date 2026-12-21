@@ -1,6 +1,7 @@
 import logging
 import os
 import psycopg2
+from psycopg2 import sql
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine.url import make_url
@@ -26,6 +27,7 @@ class DbInterface():
             self.session = Session()
         except Exception as e:
             logger.error(f"Unable to connect to the database: {db_name}\n{e}")
+            raise
 
     def __del__(self):
         if hasattr(self, 'session') and self.session:
@@ -57,11 +59,15 @@ class DbInterface():
         )
         conn.autocommit = True
 
-        with conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db_name,))
-            exists = cur.fetchone()
-            if not exists:
-                logger.info(f"✅ Database created: {db_name}")
-                cur.execute(f'CREATE DATABASE "{db_name}"')
-
-        conn.close()
+        try:
+            with conn.cursor() as cur:
+                # Database creation cannot run in a transaction. Keep this
+                # session lock on the maintenance database until creation ends.
+                cur.execute("SELECT pg_advisory_lock(543210, 0)")
+                cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db_name,))
+                if not cur.fetchone():
+                    cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(db_name)))
+                    logger.info(f"Database created: {db_name}")
+        finally:
+            # Closing the connection also releases the session advisory lock.
+            conn.close()

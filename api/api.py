@@ -228,7 +228,7 @@ else:
     logger.info(" * TESTING OFF")
     app.config["DB"] = "basil"
 
-init_db.initialization(app.config["DB"])
+init_db.initialization(app.config["DB"], reset=False)
 
 login_attempt_cache = {}
 

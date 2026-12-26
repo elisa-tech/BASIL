@@ -150,7 +150,7 @@ const AppLayout: React.FunctionComponent<IAppLayout> = ({ children }) => {
         preventDefault
         id='mixed-1'
         to='#mixed-1'
-        onClick={() => redirect('/?currentLibrary=' + library)}
+        onClick={() => redirect('/?currentLibrary=' + encodeURIComponent(library))}
         itemId={'nav-group-libraries-item-' + index}
         isActive={location.pathname == '/' && queryCurrentLibrary == library}
       >

@@ -304,8 +304,8 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
       action: formAction,
       'api-id': formData.id,
       api: apiValue,
-      library: libraryValue,
-      'library-version': libraryVersionValue,
+      library: libraryValue.trim(),
+      'library-version': libraryVersionValue.trim(),
       category: categoryValue,
       tags: tagsValue,
       'implementation-file': implementationSource == 'url' ? implementationUrl : implementationFileName,
@@ -333,7 +333,7 @@ export const APIForm: React.FunctionComponent<APIFormProps> = ({
           }
         } else {
           setMessageValue('Database updated!')
-          window.location.href = '/?currentLibrary=' + libraryValue
+          window.location.href = '/?currentLibrary=' + encodeURIComponent(data.library)
         }
       })
       .catch((err) => {

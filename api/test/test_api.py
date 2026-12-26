@@ -35,8 +35,8 @@ def test_api_post(client, user_authentication):
                'action': 'add',
                'api': 'test_api',
                'category': 'test_category',
-               'library': 'test_library',
-               'library-version': '1',
+               'library': ' test library ',
+               'library-version': ' 1 ',
                'raw-specification-url': os.path.realpath(__file__),
                'tags': 'tag1, tag2',
                'implementation-file': '',
@@ -46,6 +46,14 @@ def test_api_post(client, user_authentication):
 
     response = client.post('/apis', json=new_api)
     assert response.status_code == HTTPStatus.CREATED
+    assert response.json['library'] == 'test library'
+    assert response.json['library_version'] == '1'
+
+    new_api['library'] = 'test library '
+    new_api['library-version'] = '1'
+    assert client.post('/apis', json=new_api).status_code == HTTPStatus.CONFLICT
+    new_api['library'] = '   '
+    assert client.post('/apis', json=new_api).status_code == HTTPStatus.BAD_REQUEST
 
 
 def test_api_get_owner_id(client, user_authentication):
@@ -83,7 +91,12 @@ def test_api_put(client, user_authentication):
            }
 
     log_test('test_api_put', f'{api}')
-    response = client.put('/apis', json=convert_keys_with_hash_for_request(tmp))
+    payload = convert_keys_with_hash_for_request(tmp)
+    payload['library-version'] = '  '
+    assert client.put('/apis', json=payload).status_code == HTTPStatus.BAD_REQUEST
+    payload['library'] = ' modified_library '
+    payload['library-version'] = ' 2 '
+    response = client.put('/apis', json=payload)
     assert response.status_code == 200
 
     # Test PUT effects and GET with filed and filter
@@ -121,3 +134,20 @@ def test_api_delete(client, user_authentication):
     assert response.status_code == 200
     assert isinstance(response.json['apis'], list)
     assert len(response.json['apis']) == 0
+
+
+def test_api_fork_with_legacy_library(client, client_db, user_authentication, api_sr_db):
+    source = api_sr_db.api
+    source.library = 'legacy library '
+    client_db.session.commit()
+
+    payload = convert_keys_with_hash_for_request(source.as_dict())
+    payload.update({'user-id': user_authentication.json['id'],
+                    'token': user_authentication.json['token'],
+                    'action': 'fork',
+                    'api-id': source.id,
+                    'library': 'legacy library',
+                    'library-version': 'v2'})
+    response = client.post('/apis', json=payload)
+    assert response.status_code == HTTPStatus.CREATED
+    assert response.json['library'] == 'legacy library'

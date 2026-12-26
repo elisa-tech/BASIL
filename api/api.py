@@ -35,6 +35,7 @@ from db.models.api_justification import ApiJustificationHistoryModel, ApiJustifi
 from db.models.api_document import ApiDocumentHistoryModel, ApiDocumentModel
 from db.models.api import ApiHistoryModel, ApiModel
 from db import db_orm
+from urllib.parse import quote
 import base64
 import datetime
 import json
@@ -3171,6 +3172,18 @@ class Api(Resource):
     fields.remove("last_coverage")
     fields_hashes = [x.replace("_", "-") for x in fields]
 
+    @staticmethod
+    def validate_fields(fields, request_data):
+        wrong_fields = get_wrong_mandatory_fields(fields, request_data)
+        for field in ("library", "library-version"):
+            if field in request_data:
+                value = request_data[field]
+                if not isinstance(value, str) or not value.strip():
+                    wrong_fields.append(field)
+                else:
+                    request_data[field] = value.strip()
+        return wrong_fields
+
     @api_response_decorator
     def get(self, api_response: ApiResponse = None):
         """
@@ -3267,7 +3280,7 @@ class Api(Resource):
         post_fields = self.fields_hashes.copy()
         post_fields.append("action")
         post_fields.remove("default-view")
-        wrong_fields = get_wrong_mandatory_fields(post_fields, request_data)
+        wrong_fields = self.validate_fields(post_fields, request_data)
 
         if len(wrong_fields) > 0:
             api_response.set_missing_fields(wrong_fields)
@@ -3301,7 +3314,7 @@ class Api(Resource):
             if source_api[0].api != request_data["api"]:
                 api_response.set_message("New Api name differ from the original one")
                 return api_response.return_conflict()
-            if source_api[0].library != request_data["library"]:
+            if source_api[0].library.strip() != request_data["library"]:
                 api_response.set_message("New Api library differ from the original one")
                 return api_response.return_conflict()
 
@@ -3343,7 +3356,7 @@ class Api(Resource):
             f"{new_api.api} has been created",
             notification,
             f"[{user.id}]",
-            f"/?currentLibrary={new_api.library}",
+            f"/?currentLibrary={quote(new_api.library)}",
         )
         dbi.session.add(notifications)
 
@@ -3401,7 +3414,7 @@ class Api(Resource):
 
         put_fields = self.fields_hashes.copy()
         put_fields.append("api-id")
-        wrong_fields = get_wrong_mandatory_fields(put_fields, request_data)
+        wrong_fields = self.validate_fields(put_fields, request_data)
         if len(wrong_fields) > 0:
             api_response.set_missing_fields(wrong_fields)
             return api_response.return_bad_request_missing_fields()
@@ -3438,7 +3451,7 @@ class Api(Resource):
                 f"{api.api} has been modified",
                 notification,
                 f"[{user.id}]",
-                f"/?currentLibrary={api.library}",
+                f"/?currentLibrary={quote(api.library)}",
             )
             dbi.session.add(notifications)
 
